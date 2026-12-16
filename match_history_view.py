@@ -11,6 +11,7 @@ HISTORY_HTML = r"""
             --mh-cyan: #22d3ee;
             --mh-win: #2dd4bf;
             --mh-loss: #fb7185;
+            zoom: 1.75;
             width: 100%;
             min-height: calc(100vh - 180px);
             padding: clamp(12px, 2vw, 24px);
@@ -101,7 +102,7 @@ HISTORY_HTML = r"""
         }
         #match-history-root .mh-game {
             display: grid;
-            grid-template-columns: 4px minmax(92px, .95fr) 40px minmax(64px, .7fr) minmax(90px, 1fr) minmax(66px, .65fr) minmax(86px, .8fr) 14px;
+            grid-template-columns: 4px minmax(92px, .95fr) 40px minmax(64px, .7fr) minmax(90px, 1fr) minmax(66px, .65fr) minmax(128px, 1.2fr) 14px;
             grid-template-areas: "stripe state avatar role kda opponent meta expand";
             gap: 8px;
             align-items: center;
@@ -119,7 +120,7 @@ HISTORY_HTML = r"""
         #match-history-root .mh-game:hover { filter: brightness(1.08); }
         #match-history-root .mh-game.is-win[aria-expanded="true"] { background-color: rgba(8, 115, 170, .26); }
         #match-history-root .mh-game.is-loss[aria-expanded="true"] { background-color: rgba(170, 35, 75, .23); }
-        #match-history-root .mh-game.has-import { grid-template-columns: 4px minmax(92px, .95fr) 40px minmax(64px, .7fr) minmax(90px, 1fr) minmax(66px, .65fr) minmax(86px, .8fr) 18px 14px; }
+        #match-history-root .mh-game.has-import { grid-template-columns: 4px minmax(92px, .95fr) 40px minmax(64px, .7fr) minmax(90px, 1fr) minmax(66px, .65fr) minmax(128px, 1.2fr) 18px 14px; }
         #match-history-root .mh-game.has-import { grid-template-areas: "stripe state avatar role kda opponent meta import expand"; }
         #match-history-root .mh-result-stripe { grid-area: stripe; width: 4px; height: 100%; min-height: 46px; border-radius: 6px; background: #64748b; }
         #match-history-root .mh-game.is-win .mh-result-stripe { background: var(--mh-win); }
@@ -155,7 +156,9 @@ HISTORY_HTML = r"""
         #match-history-root .mh-game-kda { grid-area: kda; color: #f8fafc; font-size: .88rem; font-weight: 800; text-align: center; white-space: nowrap; }
         #match-history-root .mh-game-opponent { grid-area: opponent; display: flex; align-items: center; justify-content: center; gap: 7px; min-width: 66px; }
         #match-history-root .mh-game-vs { color: #aebed0; font-size: .76rem; font-weight: 750; }
-        #match-history-root .mh-game-meta { grid-area: meta; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; min-width: 0; color: var(--mh-muted); font-size: .7rem; text-align: right; }
+        #match-history-root .mh-game-meta { grid-area: meta; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 0; color: var(--mh-muted); font-size: .8rem; text-align: right; }
+        #match-history-root .mh-game-date-time { display: flex; align-items: center; justify-content: flex-end; gap: 4px; white-space: nowrap; }
+        #match-history-root .mh-date-time-separator { color: #64748b; }
         #match-history-root .mh-role-icon {
             width: 21px; height: 21px; border: 1px solid #334155; border-radius: 6px; object-fit: cover;
             background: #0b1422;
@@ -191,15 +194,17 @@ HISTORY_HTML = r"""
             display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; padding: 7px 9px;
             background: #10233a; color: #cbd5e1; font-size: .76rem; font-weight: 800;
         }
-        #match-history-root .mh-team.is-local .mh-team-head { color: #99f6e4; }
-        #match-history-root .mh-team.is-enemy .mh-team-head { color: #fda4af; }
+        #match-history-root .mh-team.is-blue .mh-team-head { color: #93c5fd; }
+        #match-history-root .mh-team.is-red .mh-team-head { color: #fda4af; }
         #match-history-root .mh-player {
             display: grid;
             grid-template-columns: minmax(0, 1.25fr) minmax(58px, .6fr) minmax(0, 1.5fr) minmax(64px, .65fr) minmax(56px, .55fr) minmax(100px, 1.25fr) 54px;
             gap: 5px; align-items: center; padding: 6px 8px; border-top: 1px solid rgba(38, 56, 78, .7);
         }
         #match-history-root .mh-player:first-of-type { border-top: 0; }
-        #match-history-root .mh-player.is-local { background: rgba(8, 145, 178, .10); }
+        #match-history-root .mh-player.is-local { background: rgba(148, 163, 184, .08); }
+        #match-history-root .mh-team.is-blue .mh-player.is-local { background: rgba(59, 130, 246, .11); }
+        #match-history-root .mh-team.is-red .mh-player.is-local { background: rgba(225, 29, 72, .10); }
         #match-history-root .mh-player-header {
             color: #94a3b8; font-size: .64rem; font-weight: 800; letter-spacing: .05em;
             text-transform: uppercase; background: rgba(15, 27, 45, .55);
@@ -246,8 +251,8 @@ HISTORY_HTML = r"""
         #match-history-root .mh-damage-label > * { min-width: 0; }
         #match-history-root .mh-damage-label > span { color: #aebed0; font-size: .62rem; }
         #match-history-root .mh-damage-track { display: block; width: 100%; height: 7px; margin-top: 4px; overflow: hidden; border-radius: 999px; background: #243449; }
-        #match-history-root .mh-damage-fill { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #0891b2, #67e8f9); }
-        #match-history-root .mh-team.is-enemy .mh-damage-fill { background: linear-gradient(90deg, #be123c, #fb7185); }
+        #match-history-root .mh-damage-fill { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #1d4ed8, #60a5fa); }
+        #match-history-root .mh-team.is-red .mh-damage-fill { background: linear-gradient(90deg, #be123c, #fb7185); }
         #match-history-root .mh-advanced { margin: 0; min-width: 0; }
         #match-history-root .mh-player > .mh-advanced { grid-column: 7; grid-row: 1; }
         #match-history-root .mh-player > .mh-advanced[open] { grid-column: 1 / -1; grid-row: 2; }
@@ -299,13 +304,13 @@ HISTORY_HTML = r"""
         @container (max-width: 700px) {
             #match-history-root .mh-header { align-items: flex-start; flex-direction: column; }
             #match-history-root .mh-game {
-                grid-template-columns: 4px minmax(0, 1fr) 34px minmax(0, 1fr) minmax(60px, .9fr) 10px;
+                grid-template-columns: 4px minmax(0, 1fr) 34px minmax(0, 1fr) minmax(128px, 1.2fr) 10px;
                 grid-template-areas: "stripe state avatar role meta expand" "stripe kda kda opponent meta expand";
                 gap: 5px 7px;
                 padding: 7px 8px;
             }
             #match-history-root .mh-game.has-import {
-                grid-template-columns: 4px minmax(0, 1fr) 34px minmax(0, 1fr) minmax(60px, .9fr) 18px 10px;
+                grid-template-columns: 4px minmax(0, 1fr) 34px minmax(0, 1fr) minmax(128px, 1.2fr) 18px 10px;
                 grid-template-areas: "stripe state avatar role meta import expand" "stripe kda kda opponent meta import expand";
             }
             #match-history-root .mh-game-champion { width: 34px; height: 34px; }
@@ -315,7 +320,7 @@ HISTORY_HTML = r"""
             #match-history-root .mh-opponent-role-icons { right: -2px; bottom: -2px; }
             #match-history-root .mh-game-kda { justify-self: start; font-size: .8rem; text-align: left; }
             #match-history-root .mh-game-opponent { justify-content: flex-start; min-width: 58px; }
-            #match-history-root .mh-game-meta { grid-row: 1 / span 2; align-self: center; font-size: .65rem; }
+            #match-history-root .mh-game-meta { grid-row: 1 / span 2; align-self: center; font-size: .75rem; }
             #match-history-root .mh-player {
                 grid-template-columns: minmax(0, 1fr) auto auto;
                 grid-template-areas: "person kda more" "build build build" "gold cs damage";
@@ -343,7 +348,7 @@ HISTORY_HTML = r"""
         @container (max-width: 430px) {
             #match-history-root .mh-toolbar select { flex: 1 1 140px; min-width: 0; }
             #match-history-root .mh-game { gap: 4px 5px; padding: 7px 5px; }
-            #match-history-root .mh-game-meta { font-size: .6rem; }
+            #match-history-root .mh-game-meta { font-size: .7rem; }
             #match-history-root .mh-player { gap: 5px 6px; padding: 6px; }
             #match-history-root .mh-player-person .mh-champion-avatar { width: 26px; height: 26px; flex-basis: 26px; }
             #match-history-root .mh-item,
@@ -547,10 +552,10 @@ HISTORY_HTML = r"""
 
             function formatGameDateParts(value) {
                 const date = new Date(value);
-                if (!value || Number.isNaN(date.getTime())) return ["—", "Date inconnue"];
+                if (!value || Number.isNaN(date.getTime())) return ["Date inconnue", "—"];
                 return [
-                    date.toLocaleTimeString("fr-FR", {hour: "2-digit", minute: "2-digit"}),
-                    date.toLocaleDateString("fr-FR", {day: "numeric", month: "short", year: "numeric"})
+                    date.toLocaleDateString("fr-FR", {day: "numeric", month: "short", year: "numeric"}),
+                    date.toLocaleTimeString("fr-FR", {hour: "2-digit", minute: "2-digit"})
                 ];
             }
 
@@ -765,8 +770,11 @@ HISTORY_HTML = r"""
                 const meta = element("span", "mh-game-meta");
                 const dateParts = formatGameDateParts(game.played_at);
                 meta.append(element("span", "", formatDuration(game.game_length_seconds)));
-                meta.append(element("span", "", dateParts[0]));
-                meta.append(element("span", "", dateParts[1]));
+                const dateTime = element("span", "mh-game-date-time");
+                dateTime.append(element("span", "", dateParts[0]));
+                dateTime.append(element("span", "mh-date-time-separator", "·"));
+                dateTime.append(element("span", "", dateParts[1]));
+                meta.append(dateTime);
                 meta.title = formatDate(game.played_at);
                 button.append(meta);
                 if (game.is_imported) {
@@ -1013,15 +1021,31 @@ HISTORY_HTML = r"""
                 return identity;
             }
 
+            function teamSide(teamId) {
+                const value = String(teamId === null || teamId === undefined ? "" : teamId).trim().toUpperCase();
+                if (value === "100" || value === "BLUE" || value === "BLUE_SIDE") return "blue";
+                if (value === "200" || value === "RED" || value === "RED_SIDE") return "red";
+                return "";
+            }
+
+            function teamSideOrder(teamId) {
+                const side = teamSide(teamId);
+                return side === "red" ? 0 : side === "blue" ? 1 : 2;
+            }
+
             function teamNode(players, game, teamId, maxDamage, localTeam) {
-                const team = element("section", `mh-team ${localTeam ? "is-local" : "is-enemy"}`);
+                const side = teamSide(teamId);
+                const teamClasses = ["mh-team", localTeam ? "is-local" : "is-enemy"];
+                if (side) teamClasses.push(`is-${side}`);
+                const team = element("section", teamClasses.join(" "));
                 const teamPlayers = players.filter(player => String(player.team_id) === String(teamId));
                 const kills = teamPlayers.reduce((sum, player) => sum + (Number(player.kills) || 0), 0);
                 const deaths = teamPlayers.reduce((sum, player) => sum + (Number(player.deaths) || 0), 0);
                 const assists = teamPlayers.reduce((sum, player) => sum + (Number(player.assists) || 0), 0);
                 const totalGold = teamPlayers.reduce((sum, player) => sum + (Number(player.gold_earned) || 0), 0);
                 const head = element("div", "mh-team-head");
-                head.append(element("span", "", `${localTeam ? "ÉQUIPE ALLIÉE" : "ÉQUIPE ADVERSE"} · ${teamPlayers.length} joueur(s)`));
+                const sideLabel = side === "blue" ? "CÔTÉ BLEU" : side === "red" ? "CÔTÉ ROUGE" : "ÉQUIPE";
+                head.append(element("span", "", sideLabel));
                 const summary = element("span", "mh-team-summary");
                 summary.append(kdaNode(kills, deaths, assists, "mh-team-kda"));
                 summary.append(element("span", "mh-kda-separator", "·"));
@@ -1072,6 +1096,7 @@ HISTORY_HTML = r"""
                 const damageValues = players.map(player => Number(player.total_damage)).filter(Number.isFinite);
                 const maxDamage = damageValues.length ? Math.max(...damageValues) : 0;
                 const teamIds = [...new Set(players.map(player => String(player.team_id)))];
+                teamIds.sort((left, right) => teamSideOrder(left) - teamSideOrder(right));
                 teamIds.forEach(teamId => detailNode.append(teamNode(
                     players,
                     game,
