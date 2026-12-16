@@ -25,6 +25,7 @@ Des versions autonomes de **LoLMastery**, **LoLRandomSkin** et **TFTRandomSkin**
 
 - **HUD LoL dans le navigateur** : suivi en direct des équipes, estimation de l'or à partir des objets, différence d'or et minuteurs de sorts.
 - **Maîtrises** : consultation des maîtrises du compte connecté, actualisation automatique à la fin d'une partie LoL et bouton d'actualisation manuelle. Pendant la sélection, les champions alliés choisis et ceux disponibles sur le banc ARAM sont signalés dans la liste.
+- **ChampSelectPull** : pool configurable par poste avec icônes LoL; choisir une suggestion ajoute immédiatement le champion. Les réglages de poste de chaque carte sont repliés par défaut et s’ouvrent avec le chevron. ARAM est activé par défaut mais ignoré par les filtres au départ. Le bouton **ALL** réinitialise les filtres; clic gauche filtre sur un seul poste, clic molette ajoute ou retire des postes en OU, clic droit exclut un poste. Tri alphabétique ou par maîtrise; les champions bannis/verrouillés sont grisés et les favoris ARAM portent un cœur dans Maîtrise.
 - **Préférences LoL** : bibliothèque de skins et favoris, avec sélection automatique de skins et de sorts d'invocateur pendant la sélection des champions.
 - **Icônes d'invocateur** : préférences d'icône par défaut ou par champion.
 - **Cosmétiques TFT** : favoris et sélection automatique de compagnons, skins de carte, dégâts et zoom; sélection du compagnon prévue par le programme en ARAM.
@@ -88,6 +89,8 @@ Le mode par défaut (sans argument) démarre le HUD, les maîtrises, le randomiz
 | `mastery_service.py` | Chargement des maîtrises depuis le client Riot et catalogue Data Dragon partagé. |
 | `skin_randomizer.py` | Sélection LoL des skins, sorts et icônes via la LCU. |
 | `tft_randomizer.py` | Sélection des cosmétiques TFT via la LCU. |
+| `champselect_pull.py` | Vue intégrée au HUD et application autonome ChampSelectPull. |
+| `champselect_pull_service.py` | Préférences locales partagées de pool et favoris ChampSelectPull. |
 | `lol_random_skin.py`, `tft_random_skin.py` | Points d'entrée des exécutables LoLRandomSkin et TFTRandomSkin. |
 | `prefs_manager.py` | Fonctions de gestion des préférences LoL. |
 | `test_tft_endpoints.py` | Diagnostic manuel des endpoints TFT; nécessite un client Riot actif et écrit un journal. |
@@ -221,6 +224,8 @@ With no argument, the default mode starts the HUD, masteries, League randomizer,
 
 ### Local data and privacy
 
+| `champselect_pull.py` | ChampSelectPull HUD view and standalone application. |
+| `champselect_pull_service.py` | Shared local ChampSelectPull preferences and favorites. |
 - The app communicates with the Riot Client through its local API (LCU) on your PC. Some features apply selections to the client, including skins, spells, icons, or cosmetics; they are not read-only.
 - The temporary password in Riot's `lockfile` authenticates local LCU requests. You do not need to copy it into LoLMonitor's configuration. Do not share it or logs that may contain client responses.
 - Data Dragon provides public data and images. The project may need Internet access to retrieve them; Data Dragon requests do not require LCU credentials.

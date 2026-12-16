@@ -20,10 +20,13 @@ from lol_mastery import (
     get_gameflow_phase,
     get_mastery_data,
 )
+from champselect_pull import champselect_pull_bp
+from champselect_pull_service import add_pull_favorite_flags
 
 urllib3.disable_warnings()
 
 app = Flask(__name__)
+app.register_blueprint(champselect_pull_bp, url_prefix="/champselect-pull")
 
 LOL_PREFS_FILE = "skin_prefs.json"
 TFT_PREFS_FILE = "tft_prefs.json"
@@ -114,6 +117,7 @@ h1 {margin:10px 0;font-size:2.4rem;}
 .gold-red {color: #ef4444 !important;}
 #lol-settings, #tft-settings {display:none;padding:30px;background:#0f172a;border-radius:14px;margin:25px;}
 #mastery-settings {display:none;width:100%;max-width:none;margin:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;}
+#champselect-pull-settings {display:none;width:100%;max-width:none;margin:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;}
 .search {width:100%;padding:16px;margin-bottom:25px;background:#1e293b;border:none;border-radius:12px;color:white;font-size:1.15rem;box-sizing:border-box;}
 #lol-prefs-list, #tft-prefs-list {display:grid;grid-template-columns:repeat(auto-fill, minmax(380px, 1fr));gap:20px;}
 .champ-card, .tft-card {background:#1e293b;border-radius:12px;overflow:hidden;box-shadow:0 4px 15px rgba(0,0,0,0.5);}
@@ -231,6 +235,7 @@ button:focus-visible,input:focus-visible,select:focus-visible {outline:2px solid
 </div>
 
 <div id="monitoring-view">
+        <button class="nav-btn" onclick="showSection('champselect-pull-settings', this)">ChampSelectPull</button>
     <div class="diff" id="diff"></div>
     <div id="monitoring" class="container">
         <div id="blue" class="team"></div>
@@ -259,6 +264,10 @@ button:focus-visible,input:focus-visible,select:focus-visible {outline:2px solid
     <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;align-items:center;">
         <input type="text" id="icon-search" class="search" placeholder="🔎 Filtrer par icône..." onkeyup="filterIcons()" style="flex:1;min-width:240px;" />
         <button class="nav-btn" style="margin:0;" onclick="loadIconPrefs()">🔄 Rafraîchir la liste</button>
+<div id="champselect-pull-settings">
+    <div id="champselect-pull-content" role="region" aria-label="Pool de champions ChampSelectPull">Chargement de ChampSelectPull…</div>
+</div>
+
         <button id="toggle-hidden-btn" class="nav-btn" style="margin:0;" onclick="toggleShowHiddenIcons()">Afficher les cachées</button>
     </div>
     <div class="selection-toolbar">
@@ -291,6 +300,8 @@ async function loadMasteryView() {
     if (masteryViewLoaded || masteryViewLoading) return;
     masteryViewLoading = true;
     const container = document.getElementById("mastery-content");
+let champSelectPullViewLoaded = false;
+let champSelectPullViewLoading = false;
     container.textContent = "Chargement des maîtrises…";
     try {
         const response = await fetch("/mastery-panel", {cache: "no-store"});
@@ -323,9 +334,40 @@ function showSection(sectionId, button) {
     button.classList.add('active');
 
     document.getElementById('monitoring-view').style.display = sectionId === 'monitoring' ? 'block' : 'none';
+async function loadChampSelectPullView() {
+    if (champSelectPullViewLoaded || champSelectPullViewLoading) return;
+    champSelectPullViewLoading = true;
+    const container = document.getElementById("champselect-pull-content");
+    container.textContent = "Chargement de ChampSelectPull…";
+    try {
+        const response = await fetch("/champselect-pull/", {cache: "no-store"});
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const page = new DOMParser().parseFromString(await response.text(), "text/html");
+        const style = page.querySelector("style");
+        const root = page.getElementById("champselect-pull-root");
+        const script = page.querySelector("script");
+        if (!style || !root || !script) throw new Error("La vue ChampSelectPull est incomplète.");
+
+        const scopedStyles = document.createElement("style");
+        scopedStyles.textContent = style.textContent;
+        document.head.append(scopedStyles);
+        container.replaceChildren(root);
+        const activeScript = document.createElement("script");
+        activeScript.textContent = script.textContent;
+        document.body.append(activeScript);
+        champSelectPullViewLoaded = true;
+    } catch (error) {
+        container.textContent = `Impossible de charger ChampSelectPull : ${error.message}`;
+        console.error("Erreur chargement de ChampSelectPull :", error);
+    } finally {
+        champSelectPullViewLoading = false;
+    }
+}
+
     document.getElementById('lol-settings').style.display = sectionId === 'lol-settings' ? 'block' : 'none';
     document.getElementById('tft-settings').style.display = sectionId === 'tft-settings' ? 'block' : 'none';
     document.getElementById('mastery-settings').style.display = sectionId === 'mastery-settings' ? 'block' : 'none';
+    document.getElementById('champselect-pull-settings').style.display = sectionId === 'champselect-pull-settings' ? 'block' : 'none';
     document.getElementById('icon-settings').style.display = sectionId === 'icon-settings' ? 'block' : 'none';
 
     if (sectionId === 'lol-settings') loadLoLPrefs();
@@ -337,6 +379,7 @@ function showSection(sectionId, button) {
 function updateAutomationControl(game, enabled) {
     const input = document.getElementById(`${game}-automation`);
     const state = document.getElementById(`${game}-automation-state`);
+    if (sectionId === 'champselect-pull-settings') loadChampSelectPullView();
     input.checked = enabled;
     state.textContent = enabled ? "ON" : "OFF";
     state.classList.toggle("off", !enabled);
@@ -1083,6 +1126,8 @@ def prefs():
                 "prefs": prefs_data,
                 "champ_names": CHAMP_NAMES
             })
+    if status == 200:
+        payload = add_pull_favorite_flags(payload)
     except Exception as e:
         print(f"Erreur route /prefs ({prefs_type}): {e}")
         return jsonify({"error": str(e)}), 500

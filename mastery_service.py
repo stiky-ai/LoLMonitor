@@ -133,6 +133,7 @@ def get_champion_select_pool():
     if response.status_code == 404:
         return {
             "available": False,
+            "isAram": False,
             "selectedChampionIds": [],
             "benchChampionIds": [],
         }, 200
@@ -173,10 +174,95 @@ def get_champion_select_pool():
         and champion_id > 0
     } - selected_champion_ids
 
+    game_type_config = session.get("gameTypeConfig")
+    game_mode = game_type_config.get("gameMode") if isinstance(game_type_config, dict) else None
+    queue_id = game_type_config.get("queueId") if isinstance(game_type_config, dict) else None
+    is_aram = bool(bench_champion_ids) or (
+        isinstance(game_mode, str) and game_mode.strip().upper() == "ARAM"
+    ) or (isinstance(queue_id, int) and not isinstance(queue_id, bool) and queue_id == 450)
+
     return {
         "available": True,
+        "isAram": is_aram,
         "selectedChampionIds": sorted(selected_champion_ids),
         "benchChampionIds": sorted(bench_champion_ids),
+    }, 200
+
+
+def get_champion_select_status():
+    response, error = _get_lcu_response("/lol-champ-select/v1/session")
+    if error:
+        return error
+
+    if response.status_code == 404:
+        return {
+            "available": False,
+            "bannedChampionIds": [],
+            "lockedChampionIds": [],
+        }, 200
+    if response.status_code != 200:
+        return {
+            "error": (
+                "Le client LoL a refusé la lecture de la sélection "
+                f"(HTTP {response.status_code})."
+            )
+        }, 502
+
+    try:
+        session = response.json()
+    except ValueError:
+        return {"error": "Le client LoL a renvoyé une sélection invalide."}, 502
+    if not isinstance(session, dict):
+        return {"error": "Le format de la sélection renvoyée par le client est invalide."}, 502
+
+    banned_champion_ids = set()
+    locked_champion_ids = set()
+    bans = session.get("bans", {})
+    if not isinstance(bans, dict):
+        return {"error": "Le format des bannissements renvoyé par le client est invalide."}, 502
+    for team_bans in ("myTeamBans", "theirTeamBans"):
+        ids = bans.get(team_bans, [])
+        if not isinstance(ids, list):
+            return {"error": "Le format des bannissements renvoyé par le client est invalide."}, 502
+        banned_champion_ids.update(
+            champion_id
+            for value in ids
+            if (champion_id := _read_non_negative_int({"championId": value}, "championId")) is not None
+            and champion_id > 0
+        )
+
+    for team_name in ("myTeam", "theirTeam"):
+        team = session.get(team_name, [])
+        if not isinstance(team, list) or any(not isinstance(player, dict) for player in team):
+            return {"error": "Le format des équipes renvoyé par le client est invalide."}, 502
+        locked_champion_ids.update(
+            champion_id
+            for player in team
+            if (champion_id := _read_non_negative_int(player, "championId")) is not None
+            and champion_id > 0
+        )
+
+    actions = session.get("actions", [])
+    if not isinstance(actions, list) or any(not isinstance(group, list) for group in actions):
+        return {"error": "Le format des actions de sélection renvoyé par le client est invalide."}, 502
+    for group in actions:
+        if any(not isinstance(action, dict) for action in group):
+            return {"error": "Le format des actions de sélection renvoyé par le client est invalide."}, 502
+        for action in group:
+            if action.get("completed") is not True:
+                continue
+            champion_id = _read_non_negative_int(action, "championId")
+            if champion_id is None or champion_id == 0:
+                continue
+            if action.get("type") == "ban":
+                banned_champion_ids.add(champion_id)
+            elif action.get("type") == "pick":
+                locked_champion_ids.add(champion_id)
+
+    return {
+        "available": True,
+        "bannedChampionIds": sorted(banned_champion_ids),
+        "lockedChampionIds": sorted(locked_champion_ids),
     }, 200
 
 

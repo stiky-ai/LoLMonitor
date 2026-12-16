@@ -2,6 +2,7 @@ from threading import Timer
 import webbrowser
 
 from flask import Flask, jsonify, render_template_string
+from champselect_pull_service import add_pull_favorite_flags
 
 from mastery_service import (
     get_champion_select_pool,
@@ -65,6 +66,8 @@ MASTERY_HTML = """
         #mastery-root button:focus-visible,#mastery-root input:focus-visible,#mastery-root select:focus-visible { outline:2px solid #38bdf8; outline-offset:3px; }
         #mastery-root #status { min-height:24px; margin:0 0 8px; color:#a5f3fc; }
         #mastery-root #status.error { color:#fca5a5; }
+        #mastery-root #pull-favorite-status { min-height:20px; margin:0 0 8px; color:#94a3b8; font-size:.82rem; }
+        #mastery-root #pull-favorite-status.error { color:#fca5a5; }
         #mastery-root #gameflow-status { min-height:20px; margin:0 0 10px; color:#94a3b8; font-size:.86rem; }
         #mastery-root #champion-select-status { min-height:20px; margin:0 0 10px; color:#94a3b8; font-size:.86rem; }
         #mastery-root #champion-select-status.error { color:#fca5a5; }
@@ -84,12 +87,26 @@ MASTERY_HTML = """
         #mastery-root .card img,#mastery-root .fallback { width:64px; height:64px; flex:none; border:1px solid #475569; border-radius:10px; object-fit:cover; background:#0f172a; }
         #mastery-root .fallback { display:grid; place-items:center; color:#94a3b8; font-size:1.6rem; }
         #mastery-root .card-info { display:flex; flex:1; flex-direction:column; align-items:center; gap:6px; min-width:0; }
+        #mastery-root .favorite-mark { display:grid; width:24px; height:24px; flex:none; place-items:center; color:#fb7185; font-size:1.2rem; line-height:1; }
         #mastery-root h2 { width:100%; overflow:hidden; margin:0; color:#93c5fd; font-size:.84rem; text-align:center; text-overflow:ellipsis; white-space:nowrap; }
         #mastery-root .level { display:grid; place-items:center; width:52px; height:52px; flex:none; border:1px solid currentColor; border-radius:50%; font-size:1.4rem; font-weight:800; }
         #mastery-root .estimate-badge { padding:2px 6px; border:1px solid #a16207; border-radius:999px; background:#422006; color:#fde68a; font-size:.68rem; font-weight:750; }
         #mastery-root .availability-badge { padding:2px 6px; border:1px solid currentColor; border-radius:999px; font-size:.68rem; font-weight:750; }
         #mastery-root .availability-badge.is-selected { background:rgba(8,145,178,.18); color:#67e8f9; }
         #mastery-root .availability-badge.is-bench { background:rgba(126,34,206,.18); color:#d8b4fe; }
+        #mastery-root .card.aram-favorite { border-color:#fb7185; background:linear-gradient(145deg,rgba(84,26,57,.96),rgba(27,20,45,.96)); animation:aram-favorite-glow 2.2s ease-in-out infinite; }
+        #mastery-root .card.golden-favorite { background:linear-gradient(145deg,rgba(83,65,21,.96),rgba(19,28,42,.96)); animation:mastery-golden-glow 2.2s ease-in-out infinite; }
+        @keyframes aram-favorite-glow {
+            0%,100% { box-shadow:0 0 0 1px rgba(251,113,133,.18),0 0 12px rgba(251,113,133,.18); }
+            50% { box-shadow:0 0 0 2px rgba(251,191,36,.4),0 0 26px rgba(251,113,133,.5); }
+        }
+        @keyframes mastery-golden-glow {
+            0%,100% { box-shadow:0 0 0 2px rgba(250,204,21,.18),0 0 10px rgba(250,204,21,.12); }
+            50% { box-shadow:0 0 0 2px rgba(250,204,21,.42),0 0 24px rgba(250,204,21,.52); }
+        }
+        @media (prefers-reduced-motion:reduce) {
+            #mastery-root .card.aram-favorite,#mastery-root .card.golden-favorite { animation:none; }
+        }
         #mastery-root .mastery-level-basic { background:#334155; color:#cbd5e1; }
         #mastery-root .mastery-level-black { background:#020617; color:#f8fafc; }
         #mastery-root .mastery-level-green { background:#14532d; color:#4ade80; }
@@ -155,6 +172,7 @@ MASTERY_HTML = """
             </div>
         </div>
         <p id="status" role="status" aria-live="polite">Prêt à charger les maîtrises.</p>
+        <p id="pull-favorite-status" role="status" aria-live="polite">♥ Favoris issus de ChampSelectPull.</p>
         <p id="gameflow-status" role="status" aria-live="polite">Actualisation automatique à la fin d’une partie LoL.</p>
         <p id="champion-select-status" role="status" aria-live="polite">Vérification de la sélection de champions…</p>
         <div class="mastery-legend" aria-label="Légende des indicateurs">
@@ -169,6 +187,8 @@ MASTERY_HTML = """
         let visibleChampions = [];
         let selectedChampionIds = new Set();
         let benchChampionIds = new Set();
+        let championSelectActive = false;
+        let isAramChampionSelect = false;
         const expandedChampions = new Set();
         let matchInProgress = false;
         let gameflowPollInProgress = false;
@@ -219,7 +239,11 @@ MASTERY_HTML = """
             const level = document.getElementById("level-filter").value;
             const showUnknown = document.getElementById("show-unknown").checked;
             const threshold = Math.max(0, Number(document.getElementById("xp-threshold").value) || 0);
-            const filtered = champions
+            const poolChampions = isAramChampionSelect
+                ? champions.filter(champion => selectedChampionIds.has(champion.championId)
+                    || benchChampionIds.has(champion.championId))
+                : champions;
+            const filtered = poolChampions
                 .filter(champion => showUnknown || champion.isRecognized)
                 .filter(champion => !level || (level === "10+"
                     ? champion.championLevel >= 10
@@ -245,9 +269,18 @@ MASTERY_HTML = """
                 const isExpanded = expandedChampions.has(String(champion.championId));
                 const isSelectedByAlly = selectedChampionIds.has(champion.championId);
                 const isOnBench = benchChampionIds.has(champion.championId);
+                const isPullFavorite = champion.isPullFavorite === true;
+                const isInAramPool = isSelectedByAlly || isOnBench;
                 if (isClose) card.classList.add("close");
-                if (isSelectedByAlly) card.classList.add("ally-selected");
-                else if (isOnBench) card.classList.add("ally-bench");
+                if (!isAramChampionSelect) {
+                    if (isSelectedByAlly) card.classList.add("ally-selected");
+                    else if (isOnBench) card.classList.add("ally-bench");
+                }
+                if (championSelectActive && isPullFavorite && isClose) {
+                    card.classList.add("golden-favorite");
+                } else if (isAramChampionSelect && isInAramPool && isPullFavorite) {
+                    card.classList.add("aram-favorite");
+                }
                 if (!champion.hasNextLevel) card.classList.add("max-level");
                 const heading = document.createElement("div");
                 heading.className = "card-head";
@@ -285,7 +318,9 @@ MASTERY_HTML = """
                 if (isSelectedByAlly || isOnBench) {
                     const availability = document.createElement("span");
                     availability.className = `availability-badge ${isSelectedByAlly ? "is-selected" : "is-bench"}`;
-                    availability.textContent = isSelectedByAlly ? "Équipe" : "Banc ARAM";
+                    availability.textContent = isSelectedByAlly
+                        ? "Équipe"
+                        : isAramChampionSelect ? "Banc" : "Banc ARAM";
                     info.append(availability);
                 }
 
@@ -300,7 +335,17 @@ MASTERY_HTML = """
                 toggle.innerHTML = '<svg class="mastery-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 6 4.5 4 4.5-4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg>';
                 toggle.addEventListener("click", () => toggleMasteryDetails(champion.championId));
                 titleBlock.append(info);
-                heading.append(titleBlock, toggle);
+                heading.append(titleBlock);
+                if (champion.isPullFavorite) {
+                    const favorite = document.createElement("span");
+                    favorite.className = "favorite-mark";
+                    favorite.textContent = "♥";
+                    favorite.setAttribute("role", "img");
+                    favorite.setAttribute("aria-label", "Favori ARAM ChampSelectPull");
+                    favorite.title = "Favori ARAM ChampSelectPull";
+                    heading.append(favorite);
+                }
+                heading.append(toggle);
 
                 const details = document.createElement("div");
                 details.className = "mastery-details";
@@ -402,6 +447,10 @@ MASTERY_HTML = """
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
                 if (!Array.isArray(data.champions)) throw new Error("Format des maîtrises invalide.");
+                const favoriteStatusNode = document.getElementById("pull-favorite-status");
+                favoriteStatusNode.textContent = data.pullFavoritesError
+                    || "♥ Favoris issus de ChampSelectPull.";
+                favoriteStatusNode.classList.toggle("error", Boolean(data.pullFavoritesError));
                 champions = data.champions;
                 const levels = [...new Set(champions.map(champion => champion.championLevel))].sort((a, b) => a - b);
                 const levelFilter = document.getElementById("level-filter");
@@ -548,6 +597,7 @@ MASTERY_HTML = """
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
                 if (typeof data.available !== "boolean"
+                    || typeof data.isAram !== "boolean"
                     || !Array.isArray(data.selectedChampionIds)
                     || !Array.isArray(data.benchChampionIds)) {
                     throw new Error("Format de la sélection de champions invalide.");
@@ -555,19 +605,35 @@ MASTERY_HTML = """
 
                 const nextSelectedIds = new Set(data.available ? data.selectedChampionIds : []);
                 const nextBenchIds = new Set(data.available ? data.benchChampionIds : []);
+                const nextIsAram = data.available && data.isAram;
                 const changed = !sameChampionIds(selectedChampionIds, nextSelectedIds)
-                    || !sameChampionIds(benchChampionIds, nextBenchIds);
+                    || !sameChampionIds(benchChampionIds, nextBenchIds)
+                    || championSelectActive !== data.available
+                    || isAramChampionSelect !== nextIsAram;
                 selectedChampionIds = nextSelectedIds;
                 benchChampionIds = nextBenchIds;
+                championSelectActive = data.available;
+                isAramChampionSelect = nextIsAram;
 
                 championSelectStatusNode.classList.remove("error");
-                championSelectStatusNode.textContent = data.available
+                championSelectStatusNode.textContent = isAramChampionSelect
+                    ? `Sélection ARAM en cours · ${selectedChampionIds.size} champion(s) dans l’équipe, ${benchChampionIds.size} sur le banc.`
+                    : data.available
                     ? `Sélection en cours · ${selectedChampionIds.size} champion(s) allié(s) sélectionné(s), ${benchChampionIds.size} disponible(s) sur le banc.`
                     : "Aucune sélection de champion en cours.";
                 if (changed && champions.length) render();
             } catch (error) {
+                const changed = championSelectActive
+                    || isAramChampionSelect
+                    || selectedChampionIds.size > 0
+                    || benchChampionIds.size > 0;
+                championSelectActive = false;
+                isAramChampionSelect = false;
+                selectedChampionIds = new Set();
+                benchChampionIds = new Set();
                 championSelectStatusNode.classList.add("error");
                 championSelectStatusNode.textContent = `Lecture de la sélection indisponible : ${error.message}`;
+                if (changed && champions.length) render();
             } finally {
                 championSelectPollInProgress = false;
             }
@@ -604,6 +670,8 @@ def index():
 @app.route("/mastery")
 def mastery():
     payload, status = get_mastery_data(CHAMP_NAMES, CHAMP_IMAGES, DD_VERSION)
+    if status == 200:
+        payload = add_pull_favorite_flags(payload)
     response = jsonify(payload)
     response.headers["Cache-Control"] = "no-store"
     return response, status
