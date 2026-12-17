@@ -520,6 +520,8 @@ HISTORY_HTML = r"""
             const pageSize = 20;
             let games = [];
             const expandedGameIds = new Set();
+            let expandLatestGameAfterLoad = false;
+            let gamesLoaded = false;
             let offset = 0;
             let total = 0;
             let activeView = "history";
@@ -532,6 +534,15 @@ HISTORY_HTML = r"""
             let summonerSpellCatalog = null;
             let summonerSpellCatalogPromise = null;
             let summonerSpellCatalogError = null;
+
+            document.addEventListener("lolmonitor:expand-latest-history-game", () => {
+                expandedGameIds.clear();
+                expandLatestGameAfterLoad = true;
+                periodSelect.value = "";
+                modeSelect.value = "all";
+                resultSelect.value = "all";
+                if (gamesLoaded) root.querySelector("#mh-tab-history").click();
+            });
 
             function element(tag, className, text) {
                 const node = document.createElement(tag);
@@ -1354,6 +1365,10 @@ HISTORY_HTML = r"""
                 expandedGameIds.forEach(gameId => {
                     if (!visibleIds.has(gameId)) expandedGameIds.delete(gameId);
                 });
+                if (expandLatestGameAfterLoad && games.length) {
+                    expandedGameIds.add(String(games[0].id));
+                    expandLatestGameAfterLoad = false;
+                }
                 renderList();
             }
 
@@ -1375,6 +1390,7 @@ HISTORY_HTML = r"""
                     const data = await response.json();
                     if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
                     renderListAfterRefresh(data);
+                    gamesLoaded = true;
                     setStatus("");
                     return true;
                 } catch (error) {

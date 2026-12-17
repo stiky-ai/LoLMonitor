@@ -270,6 +270,33 @@ button:focus-visible,input:focus-visible,select:focus-visible {outline:2px solid
     .icon-card {padding:12px;}
     .icon-card .icon-actions button {max-width:100%;font-size:.85rem;}
 }
+#monitoring-view {width:100%;min-height:calc(100vh - 220px);padding:4px 0 28px;}
+#monitoring-view .diff {display:table;width:fit-content;max-width:calc(100% - 24px);margin:22px auto;padding:12px 24px;border:1px solid rgba(148,163,184,.24);border-radius:999px;background:linear-gradient(135deg,rgba(30,41,59,.94),rgba(15,23,42,.96));box-shadow:0 12px 36px rgba(0,0,0,.28),inset 0 1px rgba(255,255,255,.05);font-size:clamp(1.15rem,3vw,1.8rem);letter-spacing:.025em;text-align:center;}
+#monitoring {align-items:stretch;max-width:1540px;gap:clamp(12px,2vw,24px);}
+#monitoring .team {position:relative;overflow:hidden;flex:1 1 0;padding:clamp(14px,2vw,24px);border:1px solid rgba(148,163,184,.18);border-radius:18px;background:linear-gradient(155deg,rgba(15,23,42,.98),rgba(9,18,33,.98));box-shadow:0 18px 44px rgba(0,0,0,.3);}
+#monitoring #blue {border-top:3px solid #38bdf8;}
+#monitoring #red {border-top:3px solid #fb7185;}
+#monitoring .team-header {margin:0 0 16px;padding:4px 2px 12px;border-bottom:1px solid rgba(148,163,184,.18);font-size:clamp(1.3rem,2.4vw,1.8rem);letter-spacing:.035em;}
+#monitoring #blue .team-header {color:#7dd3fc;}
+#monitoring #red .team-header {color:#fda4af;}
+#monitoring .player {display:flex;flex-direction:column;gap:7px;margin:10px 0;padding:14px 15px;border:1px solid rgba(148,163,184,.12);border-radius:13px;background:linear-gradient(115deg,rgba(30,41,59,.92),rgba(21,32,49,.9));box-shadow:0 7px 18px rgba(0,0,0,.14);transition:border-color .18s,transform .18s,background .18s;}
+#monitoring .player:hover {transform:translateY(-1px);border-color:rgba(125,211,252,.3);background:linear-gradient(115deg,rgba(37,54,76,.96),rgba(21,32,49,.94));}
+#monitoring .player .gold {font-size:1.04rem;font-variant-numeric:tabular-nums;}
+#monitoring .spell-row {display:flex;align-items:center;gap:8px;min-height:34px;padding-top:6px;border-top:1px solid rgba(148,163,184,.1);color:#cbd5e1;font-size:.88rem;}
+#monitoring .spell-row .timer {min-width:42px;color:#6ee7b7;font-variant-numeric:tabular-nums;font-weight:750;}
+#monitoring .spell-row button {margin-left:auto;padding:5px 10px;border:1px solid rgba(56,189,248,.26);border-radius:8px;background:rgba(8,145,178,.15);color:#bae6fd;font:inherit;font-size:.78rem;font-weight:700;cursor:pointer;transition:background .18s,border-color .18s;}
+#monitoring .spell-row button:hover {border-color:#38bdf8;background:rgba(8,145,178,.3);}
+#game-navigation-status {min-height:1.2em;margin:0 auto;color:#a5f3fc;font-size:.84rem;text-align:center;}
+#game-navigation-status.is-error {color:#fca5a5;}
+@media (max-width: 760px) {
+    #monitoring {align-items:stretch;gap:12px;}
+    #monitoring .team {width:100%;flex:0 0 auto;padding:14px;}
+}
+@media (max-width: 420px) {
+    #monitoring .team {padding:11px;}
+    #monitoring .player {padding:12px;}
+    #monitoring-view .diff {margin:16px auto;padding:10px 18px;}
+}
 </style>
 </head>
 <body>
@@ -293,9 +320,10 @@ button:focus-visible,input:focus-visible,select:focus-visible {outline:2px solid
         </label>
     </div>
     <div id="automation-error" role="status" aria-live="polite"></div>
+    <div id="game-navigation-status" role="status" aria-live="polite"></div>
     <div class="nav-buttons">
-        <button class="nav-btn active" onclick="showSection('monitoring', this)">Monitoring Game</button>
-        <button class="nav-btn" onclick="showSection('history-settings', this)">Historique</button>
+        <button id="monitoring-nav" class="nav-btn active" onclick="showSection('monitoring', this)">Monitoring Game</button>
+        <button id="history-nav" class="nav-btn" onclick="showSection('history-settings', this)">Historique</button>
         <button class="nav-btn" onclick="showSection('lol-settings', this)">LoL Skins</button>
         <button class="nav-btn" onclick="showSection('mastery-settings', this)">Maîtrise</button>
         <button class="nav-btn" onclick="showSection('champselect-pull-settings', this)">ChampSelectPull</button>
@@ -383,7 +411,7 @@ let masteryViewLoading = false;
 let champSelectPullViewLoaded = false;
 let champSelectPullViewLoading = false;
 let historyViewLoaded = false;
-let historyViewLoading = false;
+let historyViewLoadPromise = null;
 
 async function loadMasteryView() {
     if (masteryViewLoaded || masteryViewLoading) return;
@@ -447,27 +475,34 @@ async function loadChampSelectPullView() {
 }
 
 async function loadHistoryView() {
-    if (historyViewLoaded || historyViewLoading) return;
-    historyViewLoading = true;
-    const container = document.getElementById("history-content");
-    container.textContent = "Chargement de l’historique…";
+    if (historyViewLoaded) return true;
+    if (historyViewLoadPromise) return historyViewLoadPromise;
+    historyViewLoadPromise = (async () => {
+        const container = document.getElementById("history-content");
+        container.textContent = "Chargement de l’historique…";
+        try {
+            const response = await fetch("/history-panel", {cache: "no-store"});
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const page = new DOMParser().parseFromString(await response.text(), "text/html");
+            const root = page.getElementById("match-history-root");
+            const script = page.querySelector("script");
+            if (!root || !script) throw new Error("La vue Historique est incomplète.");
+            container.replaceChildren(root);
+            const activeScript = document.createElement("script");
+            activeScript.textContent = script.textContent;
+            document.body.append(activeScript);
+            historyViewLoaded = true;
+            return true;
+        } catch (error) {
+            container.textContent = `Impossible de charger l’historique : ${error.message}`;
+            console.error("Erreur chargement de l’historique :", error);
+            return false;
+        }
+    })();
     try {
-        const response = await fetch("/history-panel", {cache: "no-store"});
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const page = new DOMParser().parseFromString(await response.text(), "text/html");
-        const root = page.getElementById("match-history-root");
-        const script = page.querySelector("script");
-        if (!root || !script) throw new Error("La vue Historique est incomplète.");
-        container.replaceChildren(root);
-        const activeScript = document.createElement("script");
-        activeScript.textContent = script.textContent;
-        document.body.append(activeScript);
-        historyViewLoaded = true;
-    } catch (error) {
-        container.textContent = `Impossible de charger l’historique : ${error.message}`;
-        console.error("Erreur chargement de l’historique :", error);
+        return await historyViewLoadPromise;
     } finally {
-        historyViewLoading = false;
+        historyViewLoadPromise = null;
     }
 }
 
@@ -487,8 +522,116 @@ function showSection(sectionId, button) {
     if (sectionId === 'tft-settings') loadTFTPrefs();
     if (sectionId === 'mastery-settings') loadMasteryView();
     if (sectionId === 'champselect-pull-settings') loadChampSelectPullView();
-    if (sectionId === 'history-settings') loadHistoryView();
+    if (sectionId === 'history-settings') return loadHistoryView();
     if (sectionId === 'icon-settings') loadIconPrefs();
+}
+
+function setGameNavigationStatus(message, isError = false) {
+    const status = document.getElementById("game-navigation-status");
+    status.textContent = message;
+    status.classList.toggle("is-error", isError);
+}
+
+async function fetchGameflowPhase() {
+    const response = await fetch("/gameflow-phase", {cache: "no-store"});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+    if (typeof data.phase !== "string") throw new Error("État de partie LoL invalide.");
+    return data.phase;
+}
+
+async function fetchHistoryCollectorStatus() {
+    const response = await fetch("/history/api/status", {cache: "no-store"});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+    return data;
+}
+
+async function showHistoryAfterGame() {
+    const loaded = await showSection("history-settings", document.getElementById("history-nav"));
+    if (!loaded) {
+        setGameNavigationStatus("Partie terminée, mais l’historique n’a pas pu être chargé.", true);
+        return false;
+    }
+    document.dispatchEvent(new CustomEvent("lolmonitor:expand-latest-history-game"));
+    return true;
+}
+
+let gameNavigationPollInProgress = false;
+let gameWasInProgress = false;
+let collectorObservedGame = false;
+let gameSavedAtAtStart = null;
+let waitingForGameSave = false;
+let lastGameNavigationError = "";
+
+async function pollGameNavigation() {
+    if (gameNavigationPollInProgress) return;
+    gameNavigationPollInProgress = true;
+    try {
+        const phase = await fetchGameflowPhase();
+        if (phase === "InProgress") {
+            setGameNavigationStatus("");
+            lastGameNavigationError = "";
+            if (!gameWasInProgress) {
+                gameWasInProgress = true;
+                collectorObservedGame = false;
+                gameSavedAtAtStart = null;
+                waitingForGameSave = false;
+                showSection("monitoring", document.getElementById("monitoring-nav"));
+            }
+            const collectorStatus = await fetchHistoryCollectorStatus();
+            if (gameSavedAtAtStart === null && collectorStatus.lastSavedAt) {
+                gameSavedAtAtStart = collectorStatus.lastSavedAt;
+            }
+            if (collectorStatus.state === "in_game") {
+                collectorObservedGame = true;
+            }
+            return;
+        }
+
+        if (gameWasInProgress) {
+            gameWasInProgress = false;
+            waitingForGameSave = true;
+        }
+        if (!waitingForGameSave) {
+            setGameNavigationStatus("");
+            lastGameNavigationError = "";
+            return;
+        }
+
+        setGameNavigationStatus("Fin de partie détectée — attente de son enregistrement…");
+        const collectorStatus = await fetchHistoryCollectorStatus();
+        if (collectorStatus.state === "in_game" || collectorStatus.state === "reading") {
+            collectorObservedGame = true;
+        }
+        const savedCurrentGame = collectorStatus.state === "saved" && (
+            collectorObservedGame || (collectorStatus.lastSavedAt || null) !== gameSavedAtAtStart
+        );
+        if (savedCurrentGame) {
+            waitingForGameSave = false;
+            if (await showHistoryAfterGame()) {
+                setGameNavigationStatus("Partie enregistrée — ouverte dans l’historique.");
+            }
+        } else if (collectorStatus.state === "error" && collectorObservedGame) {
+            waitingForGameSave = false;
+            const loaded = await showSection("history-settings", document.getElementById("history-nav"));
+            const message = collectorStatus.message || "Partie terminée, mais son enregistrement a échoué.";
+            setGameNavigationStatus(
+                loaded ? message : `${message} Impossible de charger l’historique.`,
+                true
+            );
+        }
+        lastGameNavigationError = "";
+    } catch (error) {
+        const message = `Détection automatique indisponible : ${error.message}`;
+        setGameNavigationStatus(message, true);
+        if (lastGameNavigationError !== message) {
+            console.error("Erreur de navigation automatique du HUD :", error);
+            lastGameNavigationError = message;
+        }
+    } finally {
+        gameNavigationPollInProgress = false;
+    }
 }
 
 function updateAutomationControl(game, enabled) {
@@ -630,7 +773,7 @@ async function updateHUD(){
                     : `<span class="champion-icon-frame champion-icon-placeholder" role="img" aria-label="Icône du champion indisponible">?</span>`;
                 let spellsHtml = p.spells.map(sp => {
                     const rem = getRemaining(p.name, sp);
-                    return `<div>${sp} <span class="timer">${rem}</span> <button onclick="startTimer('${p.name}','${sp}')">Start</button></div>`;
+                    return `<div class="spell-row">${sp} <span class="timer">${rem}</span> <button onclick="startTimer('${p.name}','${sp}')">Start</button></div>`;
                 }).join('');
                 html += `
                 <div class="player">
@@ -648,6 +791,8 @@ async function updateHUD(){
 
 setInterval(updateHUD, 1500);
 updateHUD();
+setInterval(pollGameNavigation, 3000);
+pollGameNavigation();
 loadAutomationStates();
 
 // LoL Skins
