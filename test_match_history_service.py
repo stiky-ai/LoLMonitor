@@ -225,6 +225,31 @@ class MatchHistoryNormalizationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             match_history_service.normalize_end_game_stats({"gameId": 123})
 
+    def test_connected_account_fallback_is_used_only_when_end_game_identity_is_missing(self):
+        payload = game_payload()
+        payload.pop("summonerId")
+        payload.pop("accountId")
+
+        match = match_history_service.normalize_end_game_stats(
+            payload,
+            fallback_account_key=303,
+        )
+        self.assertEqual(match["account_key"], "303")
+
+        payload["summonerId"] = 101
+        match = match_history_service.normalize_end_game_stats(
+            payload,
+            fallback_account_key=303,
+        )
+        self.assertEqual(match["account_key"], "101")
+
+    def test_connected_account_fallback_must_be_a_stable_identity(self):
+        with self.assertRaisesRegex(ValueError, "identifier le compte"):
+            match_history_service.normalize_end_game_stats(
+                {"gameId": 123},
+                fallback_account_key=None,
+            )
+
     def test_normalizes_lcu_match_history_for_exact_connected_account(self):
         account = {
             "summonerId": 101,
@@ -439,6 +464,24 @@ class MatchHistoryStorageTests(unittest.TestCase):
         self.assertEqual(len(history["games"][0]["players"]), 2)
         self.assertNotIn("roomPassword", history["games"][0]["raw"])
         self.assertIn("playerAugment1", history["games"][0]["players"][0]["stats"])
+
+    def test_saves_end_game_with_connected_account_fallback(self):
+        payload = game_payload()
+        payload.pop("summonerId")
+        payload.pop("accountId")
+
+        saved = match_history_service.save_end_game_stats(
+            payload,
+            db_path=self.db_path,
+            fallback_account_key="303",
+        )
+        history = match_history_service.list_history_games(
+            account_key="303",
+            db_path=self.db_path,
+        )
+
+        self.assertTrue(saved)
+        self.assertEqual(history["total"], 1)
 
     def test_player_ranks_follow_queue_and_team_and_match_averages_ignore_unknowns(self):
         payload = game_payload()
@@ -770,6 +813,20 @@ class PostGameEndpointTests(unittest.TestCase):
 
         self.assertEqual(status, 200)
         self.assertEqual(result, {"available": False})
+
+    def test_connected_account_key_uses_current_summoner_id(self):
+        with patch.object(
+            mastery_service,
+            "get_lcu_current_summoner",
+            return_value=(
+                {"account": {"summonerId": 303, "puuid": "local-puuid"}},
+                200,
+            ),
+        ) as get_current_summoner:
+            account_key = match_history_service._connected_account_key()
+
+        get_current_summoner.assert_called_once_with()
+        self.assertEqual(account_key, "303")
 
     def test_ranked_endpoint_returns_rank_snapshot(self):
         payload = {

@@ -263,6 +263,14 @@ def _identity_value(value):
     return None
 
 
+def _end_game_account_key(stats):
+    for field in ("summonerId", "accountId", "userId"):
+        account_key = _identity_value(stats.get(field))
+        if account_key is not None:
+            return account_key
+    return None
+
+
 def _classify_mode(stats):
     queue_type = _text(stats.get("queueType"))
     queue_id = _integer(stats.get("queueId"))
@@ -472,17 +480,14 @@ def normalize_end_game_stats(
     rank_before=None,
     rank_after=None,
     mastery_update=None,
+    fallback_account_key=None,
 ):
     if not isinstance(stats, dict):
         raise ValueError("Le bloc de fin de partie doit être un objet.")
     game_id = _identity_value(stats.get("gameId"))
     if game_id is None:
         raise ValueError("Le bloc de fin de partie ne contient pas d’identifiant de partie.")
-    account_key = (
-        _identity_value(stats.get("summonerId"))
-        or _identity_value(stats.get("accountId"))
-        or _identity_value(stats.get("userId"))
-    )
+    account_key = _end_game_account_key(stats) or _identity_value(fallback_account_key)
     if account_key is None:
         raise ValueError("Le bloc de fin de partie ne permet pas d’identifier le compte.")
 
@@ -1394,6 +1399,7 @@ def save_end_game_stats(
     rank_after=None,
     mastery_update=None,
     db_path=None,
+    fallback_account_key=None,
 ):
     match = normalize_end_game_stats(
         stats,
@@ -1401,6 +1407,7 @@ def save_end_game_stats(
         rank_before=rank_before,
         rank_after=rank_after,
         mastery_update=mastery_update,
+        fallback_account_key=fallback_account_key,
     )
     initialize_history_database(db_path)
     with _database(db_path) as connection:
@@ -1938,6 +1945,23 @@ def _end_game_snapshot():
     return payload.get("stats")
 
 
+def _connected_account_key():
+    from mastery_service import get_lcu_current_summoner
+
+    payload, status = get_lcu_current_summoner()
+    if status != 200 or not isinstance(payload, dict):
+        raise ValueError("Impossible de récupérer le compte connecté depuis la LCU.")
+    account = payload.get("account")
+    account_key = (
+        _identity_value(account.get("summonerId"))
+        if isinstance(account, dict)
+        else None
+    )
+    if account_key is None:
+        raise ValueError("Le compte connecté LCU ne fournit pas d’identifiant stable.")
+    return account_key
+
+
 def _mastery_update():
     from mastery_service import get_post_game_mastery_update
 
@@ -1945,12 +1969,8 @@ def _mastery_update():
     return payload if status == 200 and isinstance(payload, dict) else None
 
 
-def _schedule_match_rank_capture(stats):
-    account_key = (
-        _identity_value(stats.get("summonerId"))
-        or _identity_value(stats.get("accountId"))
-        or _identity_value(stats.get("userId"))
-    )
+def _schedule_match_rank_capture(stats, fallback_account_key=None):
+    account_key = _end_game_account_key(stats) or _identity_value(fallback_account_key)
     game_id = _identity_value(stats.get("gameId"))
     if account_key is None or game_id is None:
         return
@@ -2022,12 +2042,18 @@ def _collector_loop():
                 if not ranked or before_entry is None or rank_changed or timed_out:
                     mastery_update = _mastery_update()
                     try:
+                        fallback_account_key = (
+                            _connected_account_key()
+                            if _end_game_account_key(pending_stats) is None
+                            else None
+                        )
                         saved = save_end_game_stats(
                             pending_stats,
                             captured_at=pending_captured_at,
                             rank_before=rank_before,
                             rank_after=rank_after,
                             mastery_update=mastery_update,
+                            fallback_account_key=fallback_account_key,
                         )
                     except (OSError, sqlite3.Error, ValueError, TypeError) as error:
                         message = f"Impossible d’enregistrer la partie : {error}"
@@ -2036,7 +2062,10 @@ def _collector_loop():
                         saved_at = _now_iso()
                         if saved:
                             _set_collector_status("saved", "Partie ajoutée à l’historique.", saved_at=saved_at)
-                            _schedule_match_rank_capture(pending_stats)
+                            _schedule_match_rank_capture(
+                                pending_stats,
+                                fallback_account_key=fallback_account_key,
+                            )
                         else:
                             _set_collector_status("saved", "Cette partie est déjà présente dans l’historique.")
                     pending_since = None

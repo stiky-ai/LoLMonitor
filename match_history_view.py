@@ -529,6 +529,7 @@ HISTORY_HTML = r"""
             let total = 0;
             let activeView = "history";
             let lastSavedAt = null;
+            let collectorStatusInitialized = false;
             let augmentCatalog = null;
             let augmentCatalogPromise = null;
             let augmentCatalogError = null;
@@ -1497,10 +1498,19 @@ HISTORY_HTML = r"""
                     if (!response.ok) throw new Error(status.error || `HTTP ${response.status}`);
                     collectorStatusNode.textContent = status.message || "";
                     collectorStatusNode.classList.toggle("is-error", status.state === "error" || status.state === "unavailable");
-                    if (status.lastSavedAt && status.lastSavedAt !== lastSavedAt) {
-                        const hadPreviousSave = lastSavedAt !== null;
+                    if (!collectorStatusInitialized) {
+                        collectorStatusInitialized = true;
+                        lastSavedAt = status.lastSavedAt || null;
+                    } else if (status.lastSavedAt && status.lastSavedAt !== lastSavedAt) {
                         lastSavedAt = status.lastSavedAt;
-                        if (hadPreviousSave) {
+                        const newMatchSaved = status.state === "saved" && (
+                            status.message === "Partie ajoutée à l’historique."
+                            || (
+                                typeof status.message === "string"
+                                && status.message.startsWith("Partie enregistrée;")
+                            )
+                        );
+                        if (newMatchSaved) {
                             await loadAccounts();
                             if (activeView === "history") await loadGames();
                             else await loadStats();
