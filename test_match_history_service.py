@@ -219,6 +219,15 @@ class MatchHistoryNormalizationTests(unittest.TestCase):
                 })
                 self.assertEqual(mode_key, expected_mode)
 
+    def test_practice_tool_game_mode_uses_the_canonical_queue_label_and_filter_key(self):
+        for game_mode in ("PRACTICETOOL", "PRACTICE_TOOL", "Practice Tool"):
+            with self.subTest(game_mode=game_mode):
+                mode_key, mode_label, _, _ = match_history_service._classify_mode({
+                    "gameMode": game_mode,
+                })
+                self.assertEqual(mode_key, "practice_tool")
+                self.assertEqual(mode_label, "Outil d’entraînement")
+
     def test_game_id_and_account_are_required(self):
         with self.assertRaises(ValueError):
             match_history_service.normalize_end_game_stats({"summonerId": 123})
@@ -249,6 +258,47 @@ class MatchHistoryNormalizationTests(unittest.TestCase):
                 {"gameId": 123},
                 fallback_account_key=None,
             )
+
+    def test_connected_account_puuid_is_added_only_to_local_player_when_missing(self):
+        payload = game_payload()
+        match = match_history_service.normalize_end_game_stats(
+            payload,
+            fallback_account_puuid="connected-account-puuid",
+            fallback_account_riot_id="Connected#EUW",
+        )
+
+        self.assertEqual(match["players"][0]["puuid"], "connected-account-puuid")
+        self.assertEqual(match["players"][0]["riot_id"], "Connected#EUW")
+        self.assertIsNone(match["players"][1]["puuid"])
+        self.assertEqual(match["players"][1]["riot_id"], "EnemyCarry#EUW")
+
+        payload["teams"][0]["players"][0]["puuid"] = "player-puuid"
+        payload["teams"][0]["players"][0]["riotId"] = "Existing#EUW"
+        match = match_history_service.normalize_end_game_stats(
+            payload,
+            fallback_account_puuid="connected-account-puuid",
+            fallback_account_riot_id="Connected#EUW",
+        )
+        self.assertEqual(match["players"][0]["puuid"], "player-puuid")
+        self.assertEqual(match["players"][0]["riot_id"], "Existing#EUW")
+
+    def test_invalid_champion_name_is_treated_as_missing(self):
+        payload = game_payload()
+        payload["teams"][0]["players"][0]["championName"] = "Invalid"
+
+        match = match_history_service.normalize_end_game_stats(payload)
+
+        self.assertIsNone(match["local_champion_name"])
+        self.assertIsNone(match["players"][0]["champion_name"])
+
+    def test_invalid_role_is_treated_as_missing(self):
+        payload = game_payload()
+        payload["teams"][0]["players"][0]["detectedTeamPosition"] = "Invalid"
+
+        match = match_history_service.normalize_end_game_stats(payload)
+
+        self.assertIsNone(match["local_role"])
+        self.assertIsNone(match["players"][0]["role"])
 
     def test_normalizes_lcu_match_history_for_exact_connected_account(self):
         account = {
@@ -482,6 +532,43 @@ class MatchHistoryStorageTests(unittest.TestCase):
 
         self.assertTrue(saved)
         self.assertEqual(history["total"], 1)
+
+    def test_practice_tool_alias_is_included_in_canonical_mode_filter(self):
+        payload = game_payload()
+        payload["gameId"] = 987656
+        payload["queueId"] = None
+        payload["queueType"] = None
+        payload["gameMode"] = "PRACTICETOOL"
+        match_history_service.save_end_game_stats(payload, db_path=self.db_path)
+        connection = sqlite3.connect(self.db_path)
+        try:
+            connection.execute(
+                """
+                UPDATE history_matches
+                SET mode_key = 'practicetool', mode_label = 'Practicetool'
+                WHERE game_id = ?
+                """,
+                ("987656",),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
+        history = match_history_service.list_history_games(
+            account_key="101",
+            mode="practice_tool",
+            db_path=self.db_path,
+        )
+
+        self.assertEqual(history["total"], 1)
+        self.assertEqual(history["games"][0]["mode_key"], "practice_tool")
+        self.assertEqual(history["games"][0]["mode_label"], "Outil d’entraînement")
+        stats = match_history_service.get_history_stats(
+            account_key="101",
+            mode="practice_tool",
+            db_path=self.db_path,
+        )
+        self.assertEqual(stats["modes"][0]["mode"], "Outil d’entraînement")
 
     def test_player_ranks_follow_queue_and_team_and_match_averages_ignore_unknowns(self):
         payload = game_payload()
@@ -814,19 +901,33 @@ class PostGameEndpointTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(result, {"available": False})
 
-    def test_connected_account_key_uses_current_summoner_id(self):
+    def test_connected_account_identity_uses_current_summoner_id_puuid_and_riot_id(self):
         with patch.object(
             mastery_service,
             "get_lcu_current_summoner",
             return_value=(
-                {"account": {"summonerId": 303, "puuid": "local-puuid"}},
+                {
+                    "account": {
+                        "summonerId": 303,
+                        "puuid": "local-puuid",
+                        "gameName": "Local",
+                        "tagLine": "EUW",
+                    }
+                },
                 200,
             ),
         ) as get_current_summoner:
-            account_key = match_history_service._connected_account_key()
+            identity = match_history_service._connected_account_identity(required=True)
 
         get_current_summoner.assert_called_once_with()
-        self.assertEqual(account_key, "303")
+        self.assertEqual(
+            identity,
+            {
+                "account_key": "303",
+                "puuid": "local-puuid",
+                "riot_id": "Local#EUW",
+            },
+        )
 
     def test_ranked_endpoint_returns_rank_snapshot(self):
         payload = {

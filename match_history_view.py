@@ -119,8 +119,8 @@ HISTORY_HTML = r"""
         }
         #match-history-root .mh-game {
             display: grid;
-            grid-template-columns: 4px minmax(92px, .95fr) 40px minmax(64px, .7fr) minmax(90px, 1fr) minmax(66px, .65fr) minmax(128px, 1.2fr) 14px;
-            grid-template-areas: "stripe state avatar role kda opponent meta expand";
+            grid-template-columns: 4px minmax(92px, .95fr) 40px minmax(64px, .7fr) minmax(90px, 1fr) minmax(66px, .65fr) minmax(128px, 1.2fr) 18px 14px;
+            grid-template-areas: "stripe state avatar role kda opponent meta import expand";
             gap: 8px;
             align-items: center;
             width: 100%;
@@ -137,8 +137,6 @@ HISTORY_HTML = r"""
         #match-history-root .mh-game:hover { filter: brightness(1.08); }
         #match-history-root .mh-game.is-win[aria-expanded="true"] { background-color: rgba(8, 115, 170, .26); }
         #match-history-root .mh-game.is-loss[aria-expanded="true"] { background-color: rgba(170, 35, 75, .23); }
-        #match-history-root .mh-game.has-import { grid-template-columns: 4px minmax(92px, .95fr) 40px minmax(64px, .7fr) minmax(90px, 1fr) minmax(66px, .65fr) minmax(128px, 1.2fr) 18px 14px; }
-        #match-history-root .mh-game.has-import { grid-template-areas: "stripe state avatar role kda opponent meta import expand"; }
         #match-history-root .mh-result-stripe { grid-area: stripe; width: 4px; height: 100%; min-height: 46px; border-radius: 6px; background: #64748b; }
         #match-history-root .mh-game.is-win .mh-result-stripe { background: var(--mh-win); }
         #match-history-root .mh-game.is-loss .mh-result-stripe { background: var(--mh-loss); }
@@ -159,6 +157,7 @@ HISTORY_HTML = r"""
         #match-history-root .mh-game-role .mh-role-icon { flex: 0 0 21px; }
         #match-history-root .mh-game-role .mh-role-icon-secondary { width: 15px; height: 15px; flex-basis: 15px; }
         #match-history-root .mh-game-role-name { overflow: hidden; color: #cbd5e1; font-size: .72rem; text-overflow: ellipsis; white-space: nowrap; }
+        #match-history-root .mh-game-role-missing .mh-game-role-name { display: inline; color: var(--mh-muted); }
         #match-history-root .mh-result { font-size: .74rem; font-weight: 800; letter-spacing: .04em; }
         #match-history-root .is-win .mh-result { color: var(--mh-win); }
         #match-history-root .is-loss .mh-result { color: var(--mh-loss); }
@@ -351,14 +350,10 @@ HISTORY_HTML = r"""
             #match-history-root .mh-rank-average .mh-rank-emblem-frame { width: 20px; height: 20px; flex-basis: 20px; }
             #match-history-root .mh-header { align-items: flex-start; flex-direction: column; }
             #match-history-root .mh-game {
-                grid-template-columns: 4px minmax(0, 1fr) 34px minmax(0, 1fr) minmax(128px, 1.2fr) 10px;
-                grid-template-areas: "stripe state avatar role meta expand" "stripe kda kda opponent meta expand";
-                gap: 5px 7px;
-                padding: 7px 8px;
-            }
-            #match-history-root .mh-game.has-import {
                 grid-template-columns: 4px minmax(0, 1fr) 34px minmax(0, 1fr) minmax(128px, 1.2fr) 18px 10px;
                 grid-template-areas: "stripe state avatar role meta import expand" "stripe kda kda opponent meta import expand";
+                gap: 5px 7px;
+                padding: 7px 8px;
             }
             #match-history-root .mh-game-champion { width: 34px; height: 34px; }
             #match-history-root .mh-game-role-name { display: none; }
@@ -780,7 +775,7 @@ HISTORY_HTML = r"""
 
             function displayRole(role) {
                 const value = String(role || "").trim();
-                return /^(NONE|UNKNOWN|UNDEFINED|NULL|N\/A)$/i.test(value) ? "" : value;
+                return /^(NONE|UNKNOWN|UNDEFINED|NULL|INVALID|N\/A)$/i.test(value) ? "" : value;
             }
 
             function roleKey(role) {
@@ -923,8 +918,7 @@ HISTORY_HTML = r"""
                 const card = element("article", "mh-game-card");
                 const buttonClass = [
                     "mh-game",
-                    game.result === "WIN" ? "is-win" : game.result === "LOSS" ? "is-loss" : "",
-                    game.is_imported ? "has-import" : ""
+                    game.result === "WIN" ? "is-win" : game.result === "LOSS" ? "is-loss" : ""
                 ].filter(Boolean).join(" ");
                 const button = element("button", buttonClass);
                 button.type = "button";
@@ -945,7 +939,8 @@ HISTORY_HTML = r"""
                 state.title = game.mode_label || "Mode inconnu";
                 button.append(state);
                 button.append(championImage(game.local_champion_id, game.championName, "mh-champion-avatar mh-game-champion", game.championImage));
-                const roleText = isAramMode(game.mode_key)
+                const aramMode = isAramMode(game.mode_key);
+                const roleText = aramMode
                     ? ""
                     : displayRole(game.local_role) || displayRole(local && local.role);
                 if (roleText) {
@@ -954,6 +949,11 @@ HISTORY_HTML = r"""
                     if (roles) roleNode.append(roles);
                     roleNode.append(element("span", "mh-game-role-name", roleText));
                     roleNode.title = roleText;
+                    button.append(roleNode);
+                } else if (!aramMode) {
+                    const roleNode = element("span", "mh-game-role mh-game-role-missing");
+                    roleNode.append(element("span", "mh-game-role-name", "—"));
+                    roleNode.title = "Poste indisponible";
                     button.append(roleNode);
                 }
                 button.append(gameKdaNode(game, local, "mh-game-kda"));

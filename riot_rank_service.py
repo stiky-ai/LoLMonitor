@@ -321,6 +321,24 @@ def get_player_ranks(player, region=None, api_key=None):
     return [dict(entry) for entry in normalized]
 
 
+def _has_rank_lookup_identity(player):
+    if not isinstance(player, dict):
+        return False
+    if _usable_puuid(player.get("puuid")) or _usable_summoner_id(player.get("summoner_id")):
+        return True
+    riot_id = player.get("riot_id")
+    return isinstance(riot_id, str) and "#" in riot_id
+
+
+def _match_rank_candidates(players):
+    return [
+        player
+        for player in players
+        if player.get("rank_entries_json") is None
+        and _has_rank_lookup_identity(player)
+    ]
+
+
 def _set_rank_job_status(state, message, completed=0, total=0):
     with _RANK_JOB_LOCK:
         _RANK_JOB_STATUS.update({
@@ -376,7 +394,7 @@ def _rank_job_worker():
                     job["account_key"],
                     job["game_id"],
                 )
-                candidates = [player for player in players if player.get("rank_entries_json") is None]
+                candidates = _match_rank_candidates(players)
                 _set_rank_job_status(
                     "running",
                     "Récupération des rangs de la partie…",

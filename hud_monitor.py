@@ -1249,15 +1249,26 @@ def history_augment_catalog():
     response.headers["Cache-Control"] = "public, max-age=86400"
     return response
 
+def _usable_history_champion_name(name):
+    if not isinstance(name, str):
+        return None
+    name = name.strip()
+    return name if name and name.casefold() != "invalid" else None
+
+
+def _history_champion_name(name, champion_id):
+    return _usable_history_champion_name(name) or MASTERY_CHAMP_NAMES.get(
+        champion_id,
+        f"Champion {champion_id}" if champion_id else "Champion inconnu",
+    )
+
+
 def _add_history_champion_names(games):
     for game in games:
         local_id = game["local_champion_id"]
-        game["championName"] = (
-            game.get("local_champion_name")
-            or MASTERY_CHAMP_NAMES.get(
-                local_id,
-                f"Champion {local_id}" if local_id else "Champion inconnu",
-            )
+        game["championName"] = _history_champion_name(
+            game.get("local_champion_name"),
+            local_id,
         )
         local_image = MASTERY_CHAMP_IMAGES.get(local_id)
         game["championImage"] = (
@@ -1267,12 +1278,9 @@ def _add_history_champion_names(games):
         )
         for player in game["players"]:
             champion_id = player["champion_id"]
-            player["championName"] = (
-                player.get("champion_name")
-                or MASTERY_CHAMP_NAMES.get(
-                    champion_id,
-                    f"Champion {champion_id}" if champion_id else "Champion inconnu",
-                )
+            player["championName"] = _history_champion_name(
+                player.get("champion_name"),
+                champion_id,
             )
             image = MASTERY_CHAMP_IMAGES.get(champion_id)
             player["championImage"] = (
@@ -1321,12 +1329,9 @@ def history_stats():
         return jsonify({"error": f"Impossible de calculer les statistiques : {error}"}), 500
     for champion in payload["topChampions"]:
         champion_id = champion["championId"]
-        champion["name"] = (
-            champion.get("championName")
-            or MASTERY_CHAMP_NAMES.get(
-                champion_id,
-                f"Champion {champion_id}" if champion_id else "Champion inconnu",
-            )
+        champion["name"] = _history_champion_name(
+            champion.get("championName"),
+            champion_id,
         )
         image = MASTERY_CHAMP_IMAGES.get(champion_id)
         champion["image"] = (

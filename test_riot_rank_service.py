@@ -245,6 +245,36 @@ class RiotRankServiceTests(unittest.TestCase):
         self.assertEqual(ranks, [])
         request.assert_not_called()
 
+    def test_rank_job_requires_a_resolvable_player_identity(self):
+        unresolved = {
+            "id": 1,
+            "rank_entries_json": None,
+            "summoner_id": "12345",
+            "summoner_name": "Player",
+        }
+        by_puuid = {
+            "id": 2,
+            "rank_entries_json": None,
+            "puuid": "player-puuid",
+        }
+        by_riot_id = {
+            "id": 3,
+            "rank_entries_json": None,
+            "riot_id": "Player#EUW",
+        }
+        already_captured = {
+            "id": 4,
+            "rank_entries_json": "[]",
+            "puuid": "already-captured-puuid",
+        }
+
+        self.assertEqual(
+            riot_rank_service._match_rank_candidates(
+                [unresolved, by_puuid, by_riot_id, already_captured]
+            ),
+            [by_puuid, by_riot_id],
+        )
+
     def test_rank_api_rate_limit_exposes_retry_delay(self):
         with patch.object(
             riot_rank_service.requests,

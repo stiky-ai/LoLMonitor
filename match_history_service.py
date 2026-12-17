@@ -230,6 +230,16 @@ def _text(value):
     return str(value).strip() if value is not None and str(value).strip() else None
 
 
+def _champion_name(value):
+    name = _text(value)
+    return None if name and name.casefold() == "invalid" else name
+
+
+def _role_name(value):
+    role = _text(value)
+    return None if role and role.casefold() == "invalid" else role
+
+
 def _key(value):
     return "".join(character for character in str(value).lower() if character.isalnum())
 
@@ -288,11 +298,19 @@ def _classify_mode(stats):
         return "aram", "ARAM", queue_type, queue_id
     if game_mode and game_mode.upper() == "CHERRY":
         return "arena", "Arena", queue_type, queue_id
+    if game_mode and _key(game_mode) == "practicetool":
+        return "practice_tool", _QUEUE_LABELS[3140][1], queue_type, queue_id
     if game_mode:
         return game_mode.lower(), game_mode.replace("_", " ").title(), queue_type, queue_id
     if queue_type:
         return queue_type.lower(), queue_type.replace("_", " ").title(), queue_type, queue_id
     return "unknown", "Mode inconnu", queue_type, queue_id
+
+
+def _canonicalize_mode(mode_key, mode_label):
+    if _key(mode_key) == "practicetool":
+        return "practice_tool", _QUEUE_LABELS[3140][1]
+    return mode_key, mode_label
 
 
 def _team_player_rows(teams):
@@ -387,8 +405,8 @@ def _extract_player(stats, team_id, player, index, game_length):
         "summoner_name": summoner_name,
         "riot_id": riot_id,
         "champion_id": _integer(player.get("championId")),
-        "champion_name": _text(player.get("championName")),
-        "role": _text(player.get("detectedTeamPosition") or player.get("selectedPosition")),
+        "champion_name": _champion_name(player.get("championName")),
+        "role": _role_name(player.get("detectedTeamPosition") or player.get("selectedPosition")),
         "profile_icon_id": _integer(player.get("profileIconId")),
         "level": _integer(player.get("level")),
         "kills": kills,
@@ -481,6 +499,8 @@ def normalize_end_game_stats(
     rank_after=None,
     mastery_update=None,
     fallback_account_key=None,
+    fallback_account_puuid=None,
+    fallback_account_riot_id=None,
 ):
     if not isinstance(stats, dict):
         raise ValueError("Le bloc de fin de partie doit être un objet.")
@@ -521,6 +541,16 @@ def normalize_end_game_stats(
     )
     if local_record is None and local_player is not None:
         local_record = _extract_player(stats, local_team_id, local_player, -1, game_length)
+    if (
+        local_record is not None
+        and local_record["puuid"] is None
+        and fallback_account_puuid is not None
+    ):
+        local_record["puuid"] = _identity_value(fallback_account_puuid)
+    if local_record is not None and local_record["riot_id"] is None:
+        fallback_riot_id = _text(fallback_account_riot_id)
+        if fallback_riot_id and "#" in fallback_riot_id:
+            local_record["riot_id"] = fallback_riot_id
 
     result = _text(stats.get("myTeamStatus"))
     if result:
@@ -635,6 +665,7 @@ def normalize_imported_match(
     )
     mode_key = _text(record.get("mode_key")) or derived_mode
     mode_label = _text(record.get("mode_label")) or derived_label
+    mode_key, mode_label = _canonicalize_mode(mode_key, mode_label)
     source_players = record.get("players")
     source_players = source_players if isinstance(source_players, list) else []
     players = []
@@ -1400,6 +1431,8 @@ def save_end_game_stats(
     mastery_update=None,
     db_path=None,
     fallback_account_key=None,
+    fallback_account_puuid=None,
+    fallback_account_riot_id=None,
 ):
     match = normalize_end_game_stats(
         stats,
@@ -1408,6 +1441,8 @@ def save_end_game_stats(
         rank_after=rank_after,
         mastery_update=mastery_update,
         fallback_account_key=fallback_account_key,
+        fallback_account_puuid=fallback_account_puuid,
+        fallback_account_riot_id=fallback_account_riot_id,
     )
     initialize_history_database(db_path)
     with _database(db_path) as connection:
@@ -1695,6 +1730,10 @@ def _match_from_row(row):
         match[field] = json.loads(value) if value else None
     match["is_ranked"] = bool(match["is_ranked"])
     match["is_imported"] = bool(match["is_imported"])
+    match["mode_key"], match["mode_label"] = _canonicalize_mode(
+        match["mode_key"],
+        match["mode_label"],
+    )
     return match
 
 
@@ -1731,13 +1770,18 @@ def _history_filters(account_key=None, mode=None, result=None, days=None):
             "aram_chaos",
             "arena",
             "practice_tool",
+            "practicetool",
         ]
         placeholders = ",".join("?" for _ in known_modes)
         clauses.append(f"mode_key NOT IN ({placeholders})")
         params.extend(known_modes)
     elif mode and mode != "all":
-        clauses.append("mode_key = ?")
-        params.append(str(mode))
+        if mode == "practice_tool":
+            clauses.append("mode_key IN (?, ?)")
+            params.extend(("practice_tool", "practicetool"))
+        else:
+            clauses.append("mode_key = ?")
+            params.append(str(mode))
     if result in ("WIN", "LOSS"):
         clauses.append("result = ?")
         params.append(result)
@@ -1841,8 +1885,10 @@ def get_history_stats(account_key=None, days=None, mode=None, db_path=None):
             champion["games"] += 1
             champion["wins"] += row["result"] == "WIN"
             champion["losses"] += row["result"] == "LOSS"
-        mode_key = row["mode_key"]
-        mode_label = row["mode_label"] or mode_key
+        mode_key, mode_label = _canonicalize_mode(
+            row["mode_key"],
+            row["mode_label"] or row["mode_key"],
+        )
         mode_counts[mode_key] = {
             "mode": mode_label,
             "games": mode_counts.get(mode_key, {}).get("games", 0) + 1,
@@ -1945,12 +1991,34 @@ def _end_game_snapshot():
     return payload.get("stats")
 
 
-def _connected_account_key():
+def _end_game_local_player(stats):
+    rows = _team_player_rows(stats.get("teams"))
+    _, _, local_player = _find_local_player(stats, rows)
+    if local_player is None and isinstance(stats.get("localPlayer"), dict):
+        local_player = stats["localPlayer"]
+    return local_player
+
+
+def _end_game_player_has_riot_id(player):
+    riot_id = _text(player.get("riotId") or player.get("riotID"))
+    if riot_id and "#" in riot_id:
+        return True
+    game_name = _text(player.get("gameName"))
+    tag_line = _text(player.get("tagLine"))
+    if game_name and tag_line:
+        return True
+    summoner_name = _text(player.get("summonerName"))
+    return bool(summoner_name and "#" in summoner_name)
+
+
+def _connected_account_identity(required=False):
     from mastery_service import get_lcu_current_summoner
 
     payload, status = get_lcu_current_summoner()
     if status != 200 or not isinstance(payload, dict):
-        raise ValueError("Impossible de récupérer le compte connecté depuis la LCU.")
+        if required:
+            raise ValueError("Impossible de récupérer le compte connecté depuis la LCU.")
+        return None
     account = payload.get("account")
     account_key = (
         _identity_value(account.get("summonerId"))
@@ -1958,8 +2026,19 @@ def _connected_account_key():
         else None
     )
     if account_key is None:
-        raise ValueError("Le compte connecté LCU ne fournit pas d’identifiant stable.")
-    return account_key
+        if required:
+            raise ValueError("Le compte connecté LCU ne fournit pas d’identifiant stable.")
+        return None
+    riot_id = _text(account.get("riotId") or account.get("riotID"))
+    game_name = _text(account.get("gameName"))
+    tag_line = _text(account.get("tagLine"))
+    if riot_id is None and game_name and tag_line:
+        riot_id = f"{game_name}#{tag_line}"
+    return {
+        "account_key": account_key,
+        "puuid": _identity_value(account.get("puuid")),
+        "riot_id": riot_id if riot_id and "#" in riot_id else None,
+    }
 
 
 def _mastery_update():
@@ -2042,9 +2121,30 @@ def _collector_loop():
                 if not ranked or before_entry is None or rank_changed or timed_out:
                     mastery_update = _mastery_update()
                     try:
+                        needs_account_key = _end_game_account_key(pending_stats) is None
+                        local_player = _end_game_local_player(pending_stats)
+                        needs_account_identity = (
+                            isinstance(local_player, dict)
+                            and not _end_game_player_has_riot_id(local_player)
+                        )
+                        connected_account = (
+                            _connected_account_identity(required=needs_account_key)
+                            if needs_account_key or needs_account_identity
+                            else None
+                        )
                         fallback_account_key = (
-                            _connected_account_key()
-                            if _end_game_account_key(pending_stats) is None
+                            connected_account["account_key"]
+                            if connected_account is not None
+                            else None
+                        )
+                        fallback_account_puuid = (
+                            connected_account["puuid"]
+                            if connected_account is not None
+                            else None
+                        )
+                        fallback_account_riot_id = (
+                            connected_account["riot_id"]
+                            if connected_account is not None
                             else None
                         )
                         saved = save_end_game_stats(
@@ -2054,6 +2154,8 @@ def _collector_loop():
                             rank_after=rank_after,
                             mastery_update=mastery_update,
                             fallback_account_key=fallback_account_key,
+                            fallback_account_puuid=fallback_account_puuid,
+                            fallback_account_riot_id=fallback_account_riot_id,
                         )
                     except (OSError, sqlite3.Error, ValueError, TypeError) as error:
                         message = f"Impossible d’enregistrer la partie : {error}"

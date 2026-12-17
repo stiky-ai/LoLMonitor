@@ -73,6 +73,35 @@ class MatchHistoryRouteTests(unittest.TestCase):
         self.assertEqual(stats_response.status_code, 200)
         self.assertEqual(stats_response.get_json()["games"], 1)
 
+    def test_invalid_saved_champion_name_falls_back_to_champion_catalog(self):
+        game = {
+            "local_champion_id": 67,
+            "local_champion_name": "Invalid",
+            "players": [
+                {"champion_id": 67, "champion_name": "Invalid"},
+            ],
+        }
+
+        hud_monitor._add_history_champion_names([game])
+
+        self.assertEqual(game["championName"], "Caitlyn")
+        self.assertEqual(game["players"][0]["championName"], "Caitlyn")
+
+    def test_invalid_champion_name_in_stats_falls_back_to_champion_catalog(self):
+        with patch.object(
+            hud_monitor,
+            "get_history_stats",
+            return_value={
+                "topChampions": [
+                    {"championId": 67, "championName": "Invalid"},
+                ],
+            },
+        ):
+            response = self.client.get("/history/api/stats")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["topChampions"][0]["name"], "Caitlyn")
+
     def test_history_panel_is_renderable_and_post_game_route_is_present(self):
         panel_response = self.client.get("/history-panel")
         with patch.object(
