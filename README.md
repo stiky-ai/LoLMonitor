@@ -148,6 +148,8 @@ git tag TFTRandomSkin-v1.0.0           # sélection automatique TFT
 git push origin v1.0.1 LoLMastery-v1.0.0 ChampSelectPull-v1.0.0 LoLRandomSkin-v1.0.0 TFTRandomSkin-v1.0.0
 ```
 
+Si un push de tag ne déclenche pas GitHub Actions, ouvrez **Actions → Windows releases → Run workflow**, puis indiquez le nom exact du tag dans `release_tag`. Le workflow récupère le code de ce tag et publie le ZIP correspondant.
+
 Les tags ont des versions indépendantes. Les noms d'archives sont `LoLMonitor-windows-x64.zip`, `LoLMastery-windows-x64.zip`, `ChampSelectPull-windows-x64.zip`, `LoLRandomSkin-windows-x64.zip` et `TFTRandomSkin-windows-x64.zip`. Seule la release globale LoLMonitor reste la « dernière version » proposée par le lien de téléchargement principal. Aucun des ZIP ne contient les préférences locales. Pour exécuter les vérifications Python de base :
 
 ```powershell
@@ -297,6 +299,8 @@ git tag LoLRandomSkin-v1.0.0           # League automatic selection
 git tag TFTRandomSkin-v1.0.0           # TFT automatic selection
 git push origin v1.0.1 LoLMastery-v1.0.0 ChampSelectPull-v1.0.0 LoLRandomSkin-v1.0.0 TFTRandomSkin-v1.0.0
 ```
+
+If pushing a tag does not start GitHub Actions, open **Actions → Windows releases → Run workflow** and enter the exact tag name in `release_tag`. The workflow checks out that tag and publishes its ZIP.
 
 Archive names are `LoLMonitor-windows-x64.zip`, `LoLMastery-windows-x64.zip`, `ChampSelectPull-windows-x64.zip`, `LoLRandomSkin-windows-x64.zip`, and `TFTRandomSkin-windows-x64.zip`. Only LoLMonitor is marked as the latest release for the primary download link. Archives do not include local preferences. To run the basic Python syntax checks:
 
