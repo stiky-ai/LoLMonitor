@@ -150,6 +150,33 @@ h1 {margin:10px 0;font-size:2.4rem;}
 .grid-container {padding:12px;display:grid;grid-template-columns:repeat(auto-fit, minmax(160px, 1fr));gap:12px;}
 .item, .skin-item {display:flex;justify-content:space-between;align-items:center;background:#0f172a;padding:10px 14px;border-radius:8px;font-size:1.05rem;}
 .item-name, .skin-name {flex:1;}
+.lol-controls {display:flex;gap:12px;align-items:center;margin-bottom:16px;}
+.lol-controls .search {flex:1;margin:0;}
+.lol-controls select {min-height:48px;padding:0 14px;border:1px solid #334155;border-radius:12px;background:#1e293b;color:#fff;font-size:1rem;}
+#lol-sort-status {min-height:22px;margin:0 0 12px;color:#a5f3fc;font-size:.9rem;}
+#lol-sort-status.error {color:#fca5a5;}
+#lol-catalog-status {margin:0 0 12px;color:#94a3b8;font-size:.86rem;}
+#lol-prefs-list {grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));align-items:start;}
+.lol-champ-card {min-width:0;overflow:hidden;border:1px solid #334155;border-radius:12px;background:linear-gradient(145deg,#17273d,#0c1828);box-shadow:0 10px 28px rgba(0,0,0,.18);}
+.lol-champ-toggle {display:flex;width:100%;min-height:82px;align-items:center;gap:12px;padding:12px 14px;border:0;background:#0f172a;color:#e2e8f0;font:inherit;text-align:left;cursor:pointer;}
+.lol-champ-toggle:hover {background:#172b46;}
+.lol-champ-toggle img,.lol-champ-fallback {width:54px;height:54px;flex:none;border:1px solid #475569;border-radius:10px;object-fit:cover;background:#0f172a;}
+.lol-champ-fallback {display:grid;place-items:center;color:#94a3b8;font-size:1.4rem;}
+.lol-champ-name {flex:1;min-width:0;color:#93c5fd;font-size:1.05rem;font-weight:750;overflow-wrap:anywhere;}
+.lol-skin-count {flex:none;color:#94a3b8;font-size:.82rem;}
+.lol-champ-chevron {width:12px;height:12px;flex:none;transition:transform .18s ease;}
+.lol-champ-toggle[aria-expanded="true"] .lol-champ-chevron {transform:rotate(180deg);}
+.lol-skins-list {display:grid;gap:8px;padding:12px;border-top:1px solid #334155;}
+.lol-skins-list[hidden] {display:none;}
+.lol-skin-row {display:flex;min-width:0;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;background:#0f172a;}
+.lol-skin-row .skin-name {min-width:0;padding:0;border:0;background:transparent;color:#e2e8f0;font:inherit;text-align:left;cursor:help;overflow-wrap:anywhere;}
+.lol-skin-row .skin-name:hover,.lol-skin-row .skin-name:focus-visible {color:#7dd3fc;}
+.lol-skin-preview {position:fixed;z-index:10000;top:8px;left:8px;width:min(360px,calc(100vw - 24px));padding:10px;border:1px solid #475569;border-radius:12px;background:#0f172a;box-shadow:0 12px 36px rgba(0,0,0,.65);pointer-events:none;}
+.lol-skin-preview[hidden] {display:none;}
+.lol-skin-preview img {display:block;width:100%;border-radius:8px;}
+.lol-skin-preview img[hidden] {display:none;}
+.lol-skin-preview-caption {margin-top:7px;color:#e2e8f0;font-size:.88rem;}
+.lol-skin-preview-error {color:#fca5a5;}
 .heart {font-size:1.9rem;cursor:pointer;transition:all 0.2s;padding:4px 10px;}
 .heart.red {color:#ef4444;}
 .heart.gray {color:#64748b;}
@@ -206,6 +233,8 @@ button:focus-visible,input:focus-visible,select:focus-visible {outline:2px solid
 .selection-toolbar {gap:8px;}
 .icon-override-form > div {min-width:min(100%,260px)!important;}
 .search {margin-bottom:18px;font-size:1rem;}
+.lol-controls {align-items:stretch;}
+.lol-controls select {min-height:44px;font-size:.92rem;}
 @media (max-width: 760px) {
     .header {padding:20px 14px 16px;}
     .automation-controls {gap:8px;margin-bottom:10px;}
@@ -213,6 +242,8 @@ button:focus-visible,input:focus-visible,select:focus-visible {outline:2px solid
     .nav-buttons {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
     .nav-btn {width:100%;padding:11px 8px;font-size:.9rem;}
     #monitoring {flex-direction:column;padding:14px 10px;gap:12px;}
+    .lol-controls {flex-direction:column;}
+    .lol-controls select {width:100%;}
     .team {width:100%;flex:none;padding:14px;}
     #lol-settings,#tft-settings,#icon-settings {width:calc(100% - 20px);margin:10px;padding:16px;}
     #lol-prefs-list,#tft-prefs-list {grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:12px;}
@@ -280,8 +311,21 @@ button:focus-visible,input:focus-visible,select:focus-visible {outline:2px solid
 
 <div id="lol-settings">
     <h2>⚙️ LoL Skin Random Preferences</h2>
-    <input type="text" id="lol-search" class="search" placeholder="🔎 Filtrer par champion..." onkeyup="filterLoL()">
+    <div class="lol-controls">
+        <input type="search" id="lol-search" class="search" placeholder="🔎 Filtrer par champion..." oninput="filterLoL()" aria-label="Filtrer par nom de champion">
+        <select id="lol-sort" onchange="sortLoL()" aria-label="Trier les champions">
+            <option value="name">Alphabétique (A → Z)</option>
+            <option value="mastery">Maîtrise · niveau puis points</option>
+            <option value="skins">Skins possédés · décroissant</option>
+        </select>
+    </div>
+    <p id="lol-sort-status" role="status" aria-live="polite"></p>
+    <p id="lol-catalog-status" role="status" aria-live="polite"></p>
     <div id="lol-prefs-list"></div>
+    <div id="lol-skin-preview" class="lol-skin-preview" role="tooltip" hidden>
+        <img alt="">
+        <div class="lol-skin-preview-caption"></div>
+    </div>
 </div>
 
 <div id="tft-settings">
@@ -597,18 +641,38 @@ setInterval(updateHUD, 1500);
 updateHUD();
 loadAutomationStates();
 
-// LoL Skins (inchangé)
+// LoL Skins
 let lolChampions = [];
+let lolMasteryData = null;
+let lolMasteryLoading = null;
+let lolDataDragonVersion = "latest";
+let lolSkinPreviewRequest = 0;
+const lolExpandedChampions = new Set();
+
+function escapeLoLHtml(value) {
+    return String(value).replace(/[&<>"']/g, character => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+    })[character]);
+}
+
 async function loadLoLPrefs(){
     document.getElementById("lol-prefs-list").innerHTML = "<p>Chargement LoL...</p>";
+    document.getElementById("lol-catalog-status").textContent = "";
     try {
         const res = await fetch('/prefs?type=lol');
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
-        console.log("Données LoL reçues :", data);
 
         const prefs = data.prefs || {};
         const champNames = data.champ_names || {};
+        const champImages = data.champ_images || {};
+        lolDataDragonVersion = data.dd_version || "latest";
+        const catalogAvailable = Object.keys(champNames).length > 0;
+        let ignoredChampions = 0;
 
         lolChampions = [];
         const library = prefs.library || {};
@@ -616,7 +680,12 @@ async function loadLoLPrefs(){
 
         for (const [champIdStr, skins] of Object.entries(library)) {
             const champIdNum = parseInt(champIdStr);
-            const champName = champNames[champIdNum] || `Champion ${champIdStr}`;
+            if (catalogAvailable && !Object.prototype.hasOwnProperty.call(champNames, String(champIdNum))) {
+                ignoredChampions += 1;
+                continue;
+            }
+            const champName = champNames[champIdNum] || `Champion inconnu`;
+            const imageFile = champImages[champIdNum];
 
             const ownedSkins = skins.filter(s => s.owned === true);
             const favList = (favorites[champIdStr] || []).map(Number);
@@ -624,21 +693,105 @@ async function loadLoLPrefs(){
             lolChampions.push({
                 id: champIdStr,
                 name: champName,
+                image: imageFile
+                    ? `https://ddragon.leagueoflegends.com/cdn/${encodeURIComponent(lolDataDragonVersion)}/img/champion/${encodeURIComponent(imageFile)}`
+                    : null,
+                imageKey: imageFile ? imageFile.slice(0, -4) : null,
                 skins: ownedSkins,
                 favs: new Set(favList)
             });
         }
 
+        const catalogStatus = document.getElementById("lol-catalog-status");
+        if (ignoredChampions) {
+            catalogStatus.textContent = ignoredChampions === 1
+                ? "1 entrée masquée car absente du catalogue actuel de champions."
+                : `${ignoredChampions} entrées masquées car absentes du catalogue actuel de champions.`;
+        } else if (!catalogAvailable) {
+            catalogStatus.textContent = "Catalogue Data Dragon indisponible : les entrées inconnues sont conservées.";
+        }
+
         renderLoL();
     } catch (e) {
         console.error("Erreur load LoL :", e);
+        document.getElementById("lol-catalog-status").textContent = "";
         document.getElementById("lol-prefs-list").innerHTML = `<p style="color:#ef4444;">Erreur LoL : ${e.message}</p>`;
     }
 }
 
-function renderLoL(filtered = null){
+function sortLoL(){
+    lolExpandedChampions.clear();
+    const sort = document.getElementById("lol-sort").value;
+    const status = document.getElementById("lol-sort-status");
+    status.textContent = "";
+    status.classList.remove("error");
+
+    if (sort === "mastery" && !lolMasteryData) {
+        status.textContent = "Chargement des maîtrises…";
+        loadLolMastery()
+            .then(() => {
+                status.textContent = "";
+                renderLoL();
+            })
+            .catch(error => {
+                status.textContent = `Tri par maîtrise indisponible : ${error.message} Affichage alphabétique.`;
+                status.classList.add("error");
+                renderLoL();
+            });
+        return;
+    }
+
+    renderLoL();
+}
+
+async function loadLolMastery(){
+    if (lolMasteryData) return;
+    if (!lolMasteryLoading) {
+        lolMasteryLoading = (async () => {
+            try {
+                const response = await fetch("/mastery", {cache: "no-store"});
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+                if (!Array.isArray(data.champions)) throw new Error("Format des maîtrises invalide.");
+                lolMasteryData = new Map(data.champions.map(champion => [
+                    Number(champion.championId),
+                    {
+                        level: Number(champion.championLevel),
+                        points: Number(champion.championPoints)
+                    }
+                ]));
+            } finally {
+                lolMasteryLoading = null;
+            }
+        })();
+    }
+    return lolMasteryLoading;
+}
+
+function renderLoL(){
     let html = "";
-    const list = filtered || lolChampions;
+    const term = document.getElementById("lol-search").value.toLowerCase().trim();
+    const sort = document.getElementById("lol-sort").value;
+    const list = lolChampions.filter(champ => champ.name.toLowerCase().includes(term));
+
+    list.sort((a, b) => {
+        if (sort === "skins") {
+            const byCount = b.skins.length - a.skins.length;
+            if (byCount) return byCount;
+        } else if (sort === "mastery" && lolMasteryData) {
+            const aMastery = lolMasteryData.get(Number(a.id));
+            const bMastery = lolMasteryData.get(Number(b.id));
+            if (aMastery && !bMastery) return -1;
+            if (!aMastery && bMastery) return 1;
+            if (aMastery && bMastery) {
+                const byLevel = bMastery.level - aMastery.level;
+                if (byLevel) return byLevel;
+                const byPoints = bMastery.points - aMastery.points;
+                if (byPoints) return byPoints;
+            }
+        }
+        return a.name.localeCompare(b.name, "fr", {sensitivity: "base"});
+    });
 
     if (list.length === 0) {
         html = "<p>Aucun champion possédé.</p>";
@@ -646,23 +799,35 @@ function renderLoL(filtered = null){
         list.forEach(champ => {
             let skinsHtml = "";
             champ.skins.forEach(skin => {
-                const isFav = champ.favs.has(skin.id);
+                const skinId = Number(skin.id);
+                const isFav = champ.favs.has(skinId);
+                const skinIndex = skinId === 0 ? 0 : skinId % 1000;
+                const splashUrl = champ.imageKey
+                    ? `https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${encodeURIComponent(champ.imageKey)}_${skinIndex}.jpg`
+                    : "";
                 skinsHtml += `
-                <div class="skin-item">
-                    <span class="skin-name">${skin.name}</span>
-                    <span class="heart ${isFav ? 'red' : 'gray'}" onclick="toggleLoLFavorite('${champ.id}', ${skin.id}, this)">
+                <div class="lol-skin-row">
+                    <button type="button" class="skin-name"${splashUrl ? ` data-splash-url="${escapeLoLHtml(splashUrl)}"` : ""}>${escapeLoLHtml(skin.name)}</button>
+                    <span class="heart ${isFav ? 'red' : 'gray'}" role="button" tabindex="0" aria-label="${isFav ? "Retirer des favoris" : "Ajouter aux favoris"} : ${escapeLoLHtml(skin.name)}" onclick="toggleLoLFavorite('${champ.id}', ${skinId}, this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}">
                         ${isFav ? '❤️' : '♡'}
                     </span>
                 </div>`;
             });
 
             html += `
-            <div class="champ-card">
-                <div class="card-header">${champ.name} (ID ${champ.id})</div>
-                <div class="grid-container">
-                    ${skinsHtml || '<div style="padding:20px;text-align:center;color:#64748b;">Aucun skin possédé</div>'}
+            <article class="lol-champ-card">
+                <button type="button" class="lol-champ-toggle" aria-expanded="${lolExpandedChampions.has(champ.id)}" aria-controls="lol-skins-${champ.id}" onclick="toggleLoLChampion('${champ.id}', this)">
+                    ${champ.image
+                        ? `<img src="${escapeLoLHtml(champ.image)}" alt="" loading="lazy">`
+                        : `<span class="lol-champ-fallback" aria-hidden="true">?</span>`}
+                    <span class="lol-champ-name">${escapeLoLHtml(champ.name)}</span>
+                    <span class="lol-skin-count">(${champ.skins.length})</span>
+                    <svg class="lol-champ-chevron" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="m2 4 4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+                <div class="lol-skins-list" id="lol-skins-${champ.id}"${lolExpandedChampions.has(champ.id) ? "" : " hidden"}>
+                    ${skinsHtml || '<div style="padding:12px;text-align:center;color:#64748b;">Aucun skin possédé</div>'}
                 </div>
-            </div>`;
+            </article>`;
         });
     }
 
@@ -670,11 +835,104 @@ function renderLoL(filtered = null){
 }
 
 function filterLoL(){
-    const term = document.getElementById("lol-search").value.toLowerCase().trim();
-    if (!term) return renderLoL();
-    const filtered = lolChampions.filter(c => c.name.toLowerCase().includes(term) || String(c.id).includes(term));
-    renderLoL(filtered);
+    lolExpandedChampions.clear();
+    renderLoL();
 }
+
+function toggleLoLChampion(champId, button){
+    const expanded = !lolExpandedChampions.has(champId);
+    if (expanded) lolExpandedChampions.add(champId);
+    else lolExpandedChampions.delete(champId);
+    button.setAttribute("aria-expanded", String(expanded));
+    document.getElementById(`lol-skins-${champId}`).hidden = !expanded;
+}
+
+function positionLolSkinPreview(trigger){
+    if (!trigger.isConnected) return;
+    const preview = document.getElementById("lol-skin-preview");
+    const triggerRect = trigger.getBoundingClientRect();
+    const previewRect = preview.getBoundingClientRect();
+    const gap = 12;
+    const preferLeft = triggerRect.left + triggerRect.width / 2 > window.innerWidth / 2;
+    let left = preferLeft
+        ? triggerRect.left - previewRect.width - gap
+        : triggerRect.right + gap;
+
+    if (left < 8) left = triggerRect.right + gap;
+    else if (left + previewRect.width > window.innerWidth - 8) {
+        left = triggerRect.left - previewRect.width - gap;
+    }
+    left = Math.max(8, Math.min(left, window.innerWidth - previewRect.width - 8));
+
+    const top = Math.max(
+        8,
+        Math.min(
+            triggerRect.top + (triggerRect.height - previewRect.height) / 2,
+            window.innerHeight - previewRect.height - 8
+        )
+    );
+    preview.style.left = `${left}px`;
+    preview.style.top = `${top}px`;
+}
+
+function showLolSkinPreview(trigger){
+    const preview = document.getElementById("lol-skin-preview");
+    const image = preview.querySelector("img");
+    const caption = preview.querySelector(".lol-skin-preview-caption");
+    const requestId = ++lolSkinPreviewRequest;
+    const imageUrl = trigger.dataset.splashUrl;
+
+    image.onload = null;
+    image.onerror = null;
+    image.hidden = true;
+    image.removeAttribute("src");
+    caption.textContent = trigger.textContent;
+    caption.classList.remove("lol-skin-preview-error");
+    image.alt = `Splashart : ${trigger.textContent}`;
+    image.onload = () => {
+        if (requestId !== lolSkinPreviewRequest || image.src !== imageUrl) return;
+        image.hidden = false;
+        positionLolSkinPreview(trigger);
+    };
+    image.onerror = () => {
+        if (requestId !== lolSkinPreviewRequest || image.src !== imageUrl) return;
+        image.hidden = true;
+        caption.textContent = `Splashart indisponible : ${trigger.textContent}`;
+        caption.classList.add("lol-skin-preview-error");
+        positionLolSkinPreview(trigger);
+    };
+    preview.hidden = false;
+    image.src = imageUrl;
+    positionLolSkinPreview(trigger);
+}
+
+function hideLolSkinPreview(){
+    const preview = document.getElementById("lol-skin-preview");
+    const image = preview.querySelector("img");
+    lolSkinPreviewRequest += 1;
+    image.onload = null;
+    image.onerror = null;
+    image.hidden = true;
+    image.removeAttribute("src");
+    preview.hidden = true;
+}
+
+document.getElementById("lol-prefs-list").addEventListener("pointerover", event => {
+    const trigger = event.target.closest(".skin-name[data-splash-url]");
+    if (trigger && !trigger.contains(event.relatedTarget)) showLolSkinPreview(trigger);
+});
+document.getElementById("lol-prefs-list").addEventListener("pointerout", event => {
+    const trigger = event.target.closest(".skin-name[data-splash-url]");
+    if (trigger && !trigger.contains(event.relatedTarget)) hideLolSkinPreview();
+});
+document.getElementById("lol-prefs-list").addEventListener("focusin", event => {
+    const trigger = event.target.closest(".skin-name[data-splash-url]");
+    if (trigger) showLolSkinPreview(trigger);
+});
+document.getElementById("lol-prefs-list").addEventListener("focusout", event => {
+    const trigger = event.target.closest(".skin-name[data-splash-url]");
+    if (trigger) hideLolSkinPreview();
+});
 
 async function toggleLoLFavorite(champId, skinId, heart){
     const isFav = heart.classList.contains("red");
@@ -688,6 +946,7 @@ async function toggleLoLFavorite(champId, skinId, heart){
         heart.classList.toggle("red", !isFav);
         heart.classList.toggle("gray", isFav);
         heart.textContent = !isFav ? '❤️' : '♡';
+        heart.setAttribute("aria-label", `${!isFav ? "Retirer des favoris" : "Ajouter aux favoris"} : ${heart.parentElement.querySelector(".skin-name").textContent}`);
     } catch (e) {
         console.error("Erreur toggle LoL :", e);
         alert("Erreur sauvegarde LoL");
@@ -1471,7 +1730,9 @@ def prefs():
             prefs_data = load_prefs(LOL_PREFS_FILE)
             return jsonify({
                 "prefs": prefs_data,
-                "champ_names": CHAMP_NAMES
+                "champ_names": MASTERY_CHAMP_NAMES or CHAMP_NAMES,
+                "champ_images": MASTERY_CHAMP_IMAGES,
+                "dd_version": MASTERY_DD_VERSION
             })
     except Exception as e:
         print(f"Erreur route /prefs ({prefs_type}): {e}")
