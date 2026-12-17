@@ -23,9 +23,11 @@ LOCKFILE_CANDIDATES = [
 
 AUTO_TFT_RANDOM_ENABLED = True
 SET_NAME = "current"
-ARAM_COMPANION_ID = 67001  # Ribamboule de Poros
+# Poro, farfadet de base TFT; modifier l'ID pour en choisir un autre.
+ARAM_COMPANION_ID = 66001
 
 last_lobby_state = "OTHER"
+last_aram_companion_id = None
 prefs = {}
 
 def log(msg):
@@ -37,12 +39,17 @@ def load_prefs():
             with open(PREFS_FILE, encoding="utf-8") as f:
                 data = json.load(f)
                 data.setdefault("automation_enabled", True)
+                if data.get("aram_companion_id") is None:
+                    data["aram_companion_id"] = ARAM_COMPANION_ID
+                else:
+                    data.setdefault("aram_companion_id", ARAM_COMPANION_ID)
                 return data
         except Exception as e:
             log(f"Erreur lecture prefs : {e}")
     template = {
         "version": 1,
         "automation_enabled": True,
+        "aram_companion_id": ARAM_COMPANION_ID,
         "favorites": {
             "companions": [],
             "map_skins": [],
@@ -67,6 +74,10 @@ def save_prefs(data):
             with open(PREFS_FILE, encoding="utf-8") as f:
                 latest_data = json.load(f)
             data["automation_enabled"] = latest_data.get("automation_enabled", data.get("automation_enabled", True))
+            data["aram_companion_id"] = latest_data.get(
+                "aram_companion_id",
+                data.get("aram_companion_id", ARAM_COMPANION_ID),
+            )
         with open(PREFS_FILE, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=4, ensure_ascii=False)
         log(f"tft_prefs.json sauvegardé ({len(data.get('library', {}))} catégories)")
@@ -138,15 +149,11 @@ def get_tft_inventory(base_url, headers):
         
         log(f"  → [FAVORIS] Réponse HTTP : {r_fav.status_code}")
         if r_fav.status_code != 200:
-            log(f"  → [FAVORIS] Erreur HTTP {r_fav.status_code} - Contenu : {r_fav.text[:500] or '[vide]'}")
+            log(f"  → [FAVORIS] Erreur HTTP {r_fav.status_code}")
             raise Exception(f"HTTP {r_fav.status_code}")
 
         fav_data = r_fav.json()
         log(f"  → [FAVORIS] Type de réponse : {type(fav_data).__name__}")
-
-        # Log complet de la réponse brute
-        fav_raw = json.dumps(fav_data, indent=2, ensure_ascii=False)
-        log(f"  → [FAVORIS] Réponse complète (brut JSON) :\n{fav_raw}")
 
         # Détection structure
         if isinstance(fav_data, list):
@@ -179,7 +186,7 @@ def get_tft_inventory(base_url, headers):
 
             item_id = fav.get("itemId") or fav.get("contentId")
             if item_id is None:
-                log(f"    → Ignoré : pas d'itemId ni contentId → {json.dumps(fav, indent=2)[:200]}...")
+                log("    → Ignoré : pas d'itemId ni contentId")
                 skipped += 1
                 continue
 
@@ -224,9 +231,6 @@ def get_tft_inventory(base_url, headers):
         chibi_from_fav = sum(1 for item in new_fav if item["type"] == "kChibi")
         log(f"  → [FAVORIS] Ajout forcé depuis favoris : {len(new_fav)} nouveaux (dont {chibi_from_fav} Chibi)")
 
-        if len(new_fav) > 0:
-            log(f"  → [FAVORIS] Exemple premier ajouté :\n{json.dumps(new_fav[0], indent=2)}")
-
     except Exception as e:
         log(f"  → [FAVORIS] Erreur complète lors du traitement favoris companions : {str(e)}")
 
@@ -249,24 +253,48 @@ def apply_random_selection(base_url, headers, category, item_id):
         log(f"  → Catégorie inconnue : {category}")
         return False
 
-    payload = item_id  # brut (entier)
-
     try:
-        r = requests.put(endpoints[category], json=payload, headers=headers, verify=False, timeout=5)
-        log(f"  → PUT {category} → HTTP {r.status_code} | Payload brut : {payload}")
+        request_headers = headers
+        if item_id is None:
+            payload = "null"
+            request_headers = headers.copy()
+            request_headers["Content-Type"] = "application/json"
+            request_payload = {"data": payload}
+        else:
+            payload = item_id
+            request_payload = {"json": payload}
+
+        r = requests.put(
+            endpoints[category],
+            headers=request_headers,
+            verify=False,
+            timeout=5,
+            **request_payload,
+        )
+        log(f"  → PUT {category} → HTTP {r.status_code}")
         if r.status_code in (200, 201, 204):
             log(f"  → Succès ! {category} appliqué")
             return True
         else:
-            log(f"  → Erreur PUT : {r.text[:400]}...")
+            log("  → Erreur PUT : réponse du client indisponible")
             return False
     except Exception as e:
         log(f"  → Erreur PUT {category} : {str(e)}")
         return False
 
+
+def should_apply_aram_companion(lobby_state, last_companion_id, companion_id):
+    return lobby_state != "ARAM" or last_companion_id != companion_id
+
+
+def get_aram_companion_id(prefs_data):
+    companion_id = prefs_data.get("aram_companion_id", ARAM_COMPANION_ID)
+    return ARAM_COMPANION_ID if companion_id is None else companion_id
+
+
 # ====================== WORKER ======================
 def tft_random_worker():
-    global last_lobby_state, prefs
+    global last_lobby_state, last_aram_companion_id, prefs
     log("TFT Randomizer démarré")
 
     while True:
@@ -299,6 +327,7 @@ def tft_random_worker():
             game_mode = str(lobby.get("gameMode", "")).upper()
             current_is_tft = game_mode == "TFT" or "TFT" in str(lobby).upper()
             current_is_aram = "ARAM" in game_mode or "ARAM" in str(lobby).upper()
+            aram_companion_id = get_aram_companion_id(prefs)
 
             if current_is_tft and last_lobby_state != "TFT":
                 log("→ ENTRÉE FRAÎCHE EN LOBBY TFT → Scan + random...")
@@ -357,16 +386,32 @@ def tft_random_worker():
                     continue
                 last_lobby_state = "TFT"
 
-            elif current_is_aram and last_lobby_state != "ARAM":
-                log("→ ENTRÉE FRAÎCHE EN LOBBY ARAM / ARAM MAYHEM → Sélection automatique de Ribamboule de Poros")
+            elif current_is_aram and should_apply_aram_companion(
+                last_lobby_state,
+                last_aram_companion_id,
+                aram_companion_id,
+            ):
+                aram_action = (
+                    "Désactivation du compagnon (null)"
+                    if aram_companion_id is None
+                    else f"Sélection du compagnon ID {aram_companion_id}"
+                )
+                log(f"→ ARAM / ARAM MAYHEM → {aram_action}")
                 if load_prefs().get("automation_enabled", True) is not True:
                     last_lobby_state = "OTHER"
-                elif apply_random_selection(base_url, headers, "companions", ARAM_COMPANION_ID):
-                    log(f"  → COMPANION APPLIQUÉ : Ribamboule de Poros (ID {ARAM_COMPANION_ID})")
+                elif apply_random_selection(base_url, headers, "companions", aram_companion_id):
+                    companion_description = (
+                        aram_companion_id
+                        if aram_companion_id is not None
+                        else "aucun (null)"
+                    )
+                    log(f"  → COMPANION ARAM APPLIQUÉ : {companion_description}")
                     last_lobby_state = "ARAM"
+                    last_aram_companion_id = aram_companion_id
                 else:
                     log("  → Échec application compagnon ARAM")
                     last_lobby_state = "ARAM"
+                    last_aram_companion_id = aram_companion_id
 
             elif not current_is_tft and not current_is_aram and last_lobby_state in ("TFT", "ARAM"):
                 log("→ Sortie lobby TFT/ARAM")

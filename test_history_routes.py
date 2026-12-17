@@ -1,0 +1,170 @@
+import io
+import importlib
+import os
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from unittest.mock import patch
+
+import requests
+
+import riot_rank_service
+
+class FakeDataDragonResponse:
+    def __init__(self, payload):
+        self.payload = payload
+
+    def json(self):
+        return self.payload
+
+    def raise_for_status(self):
+        return None
+
+
+def fake_data_dragon_get(url, *args, **kwargs):
+    if "versions.json" in url:
+        return FakeDataDragonResponse(["test-version"])
+    return FakeDataDragonResponse({
+        "data": {
+            "Caitlyn": {
+                "key": "67",
+                "name": "Caitlyn",
+                "image": {"full": "Caitlyn.png"},
+            }
+        }
+    })
+
+
+with redirect_stdout(io.StringIO()), patch("requests.get", side_effect=fake_data_dragon_get):
+    hud_monitor = importlib.import_module("hud_monitor")
+
+import match_history_service
+from test_match_history_service import game_payload
+
+
+class MatchHistoryRouteTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.original_db_path = match_history_service.HISTORY_DB_PATH
+        self.original_augment_catalog = hud_monitor._HISTORY_AUGMENT_CATALOG
+        hud_monitor._HISTORY_AUGMENT_CATALOG = None
+        match_history_service.HISTORY_DB_PATH = os.path.join(
+            self.temp_dir.name,
+            "history.sqlite3",
+        )
+        self.client = hud_monitor.app.test_client()
+        match_history_service.save_end_game_stats(game_payload())
+
+    def tearDown(self):
+        match_history_service.HISTORY_DB_PATH = self.original_db_path
+        hud_monitor._HISTORY_AUGMENT_CATALOG = self.original_augment_catalog
+        self.temp_dir.cleanup()
+
+    def test_history_api_returns_games_players_and_aggregates(self):
+        games_response = self.client.get("/history/api/games?account=101")
+        stats_response = self.client.get("/history/api/stats?account=101")
+
+        self.assertEqual(games_response.status_code, 200)
+        game_data = games_response.get_json()
+        self.assertEqual(game_data["total"], 1)
+        self.assertEqual(len(game_data["games"][0]["players"]), 2)
+        self.assertEqual(game_data["games"][0]["championName"], "Caitlyn")
+        self.assertEqual(game_data["games"][0]["players"][0]["championName"], "Caitlyn")
+        self.assertEqual(stats_response.status_code, 200)
+        self.assertEqual(stats_response.get_json()["games"], 1)
+
+    def test_history_panel_is_renderable_and_post_game_route_is_present(self):
+        panel_response = self.client.get("/history-panel")
+        with patch.object(
+            hud_monitor,
+            "get_post_game_mastery_update",
+            return_value=({"available": False}, 200),
+        ):
+            mastery_response = self.client.get("/post-game-mastery-update")
+
+        self.assertEqual(panel_response.status_code, 200)
+        self.assertIn("match-history-root", panel_response.get_data(as_text=True))
+        self.assertNotIn("__DD_VERSION__", panel_response.get_data(as_text=True))
+        self.assertEqual(mastery_response.status_code, 200)
+        self.assertEqual(mastery_response.get_json(), {"available": False})
+
+    def test_augment_catalog_returns_named_icons_and_skips_invalid_assets(self):
+        catalog_response = FakeDataDragonResponse([
+            {
+                "id": 1001,
+                "nameTRA": "Apex Inventor",
+                "augmentSmallIconPath": "/lol-game-data/assets/ASSETS/UX/Cherry/Augments/Icons/ApexInventor_small.png",
+            },
+            {
+                "id": 1002,
+                "nameTRA": "Invalid Asset",
+                "augmentSmallIconPath": "https://example.com/image.png",
+            },
+        ])
+        with patch.object(hud_monitor.requests, "get", return_value=catalog_response) as get:
+            response = self.client.get("/history/api/augments")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.get_json()["augments"]["1001"],
+            {
+                "name": "Apex Inventor",
+                "image": (
+                    "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/"
+                    "global/default/assets/ux/cherry/augments/icons/apexinventor_small.png"
+                ),
+            },
+        )
+        self.assertNotIn("1002", response.get_json()["augments"])
+        get.assert_called_once_with(
+            hud_monitor._HISTORY_AUGMENT_CATALOG_URL,
+            timeout=10,
+        )
+
+    def test_rank_settings_api_never_returns_the_saved_key(self):
+        config_path = os.path.join(self.temp_dir.name, "riot_api_key.json")
+        secret = "RGAPI-private-test-value"
+        with patch.object(riot_rank_service, "_config_path", return_value=config_path):
+            with patch.object(riot_rank_service, "test_api_key", return_value=True):
+                save_response = self.client.post(
+                    "/history/api/rank-settings",
+                    json={"api_key": secret, "region": "euw1"},
+                )
+                get_response = self.client.get("/history/api/rank-settings")
+
+        self.assertEqual(save_response.status_code, 200)
+        self.assertEqual(save_response.get_json(), {"configured": True, "region": "euw1"})
+        self.assertEqual(
+            get_response.get_json(),
+            {"configured": True, "region": "euw1"},
+        )
+        self.assertNotIn(secret, get_response.get_data(as_text=True))
+
+    def test_games_api_includes_selected_player_ranks_and_average_ranks(self):
+        players = match_history_service.get_match_players_for_rank_capture(
+            "101",
+            "987654",
+        )
+        for player, tier in zip(players, ("GOLD", "SILVER")):
+            match_history_service.save_player_rank_snapshot(
+                player["id"],
+                [{
+                    "queueType": "RANKED_SOLO_5x5",
+                    "queueLabel": "Solo/Duo",
+                    "tier": tier,
+                    "division": "IV",
+                    "leaguePoints": 35,
+                }],
+                "match_end",
+            )
+
+        response = self.client.get("/history/api/games?account=101")
+        self.assertEqual(response.status_code, 200)
+        game = response.get_json()["games"][0]
+        self.assertEqual(game["players"][0]["display_rank"]["tier"], "GOLD")
+        self.assertIn("100", game["team_rank_averages"])
+        self.assertIsNotNone(game["rank_average"])
+
+
+if __name__ == "__main__":
+    unittest.main()

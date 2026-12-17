@@ -8,6 +8,7 @@ import requests
 import urllib3
 import json
 import os
+import sqlite3
 import webbrowser
 from threading import Timer
 
@@ -19,9 +20,26 @@ from lol_mastery import (
     get_champion_select_pool,
     get_gameflow_phase,
     get_mastery_data,
+    get_post_game_mastery_update,
 )
 from champselect_pull import champselect_pull_bp
 from champselect_pull_service import add_pull_favorite_flags
+from match_history_service import (
+    get_collector_status,
+    get_history_stats,
+    list_history_accounts,
+    list_history_games,
+    start_history_collector,
+)
+from riot_rank_service import (
+    RiotRankError,
+    clear_rank_settings,
+    get_rank_job_status,
+    get_rank_settings,
+    save_rank_settings,
+    start_current_rank_enrichment,
+)
+from match_history_view import HISTORY_HTML
 
 urllib3.disable_warnings()
 
@@ -33,6 +51,11 @@ TFT_PREFS_FILE = "tft_prefs.json"
 
 CHAMP_NAMES = {}
 DD_VERSION = "latest"
+_HISTORY_AUGMENT_CATALOG = None
+_HISTORY_AUGMENT_CATALOG_URL = (
+    "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/"
+    "global/default/v1/cherry-augments.json"
+)
 
 def load_champ_names():
     global CHAMP_NAMES, DD_VERSION
@@ -152,7 +175,7 @@ h1 {margin:10px 0;font-size:2.4rem;}
 body {min-width:320px;background:radial-gradient(ellipse at top,#172b46 0,#020617 55%);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;}
 .header {position:relative;padding:24px clamp(14px,4vw,48px) 18px;background:linear-gradient(180deg,rgba(15,23,42,.96),rgba(2,6,23,.82));border-bottom:1px solid #1e293b;}
 h1 {margin:0 0 16px;font-size:clamp(1.7rem,4vw,2.4rem);letter-spacing:-.04em;}
-.automation-controls {gap:10px;margin:0 auto 12px;max-width:740px;}
+.automation-controls {gap:10px;margin:0 auto 12px;max-width:900px;}
 .automation-control {flex:1 1 260px;min-width:0;justify-content:center;gap:12px;padding:10px 14px;background:rgba(15,23,42,.9);transition:border-color .18s,background .18s;}
 .automation-control:has(input:checked) {border-color:#166534;background:rgba(6,78,59,.28);}
 .automation-control input {appearance:none;position:relative;flex:none;width:38px;height:22px;border:1px solid #475569;border-radius:999px;background:#334155;cursor:pointer;transition:background .18s,border-color .18s;}
@@ -161,8 +184,8 @@ h1 {margin:0 0 16px;font-size:clamp(1.7rem,4vw,2.4rem);letter-spacing:-.04em;}
 .automation-control input:checked::after {transform:translateX(16px);background:#fff;}
 .automation-control input:disabled {cursor:wait;opacity:.65;}
 .automation-control input:focus-visible {outline:2px solid #38bdf8;outline-offset:3px;}
-.automation-control .automation-state {min-width:34px;text-align:center;}
-#automation-error {max-width:740px;margin:0 auto;color:#fca5a5;font-size:.84rem;}
+.automation-control .automation-state {min-width:44px;text-align:center;}
+#automation-error {max-width:900px;margin:0 auto;color:#fca5a5;font-size:.84rem;}
 .nav-buttons {display:flex;justify-content:center;flex-wrap:wrap;gap:8px;margin:14px auto 0;}
 .nav-btn {margin:0;padding:10px 16px;border:1px solid #334155;font-size:.96rem;font-weight:700;transition:background .18s,border-color .18s,transform .18s;}
 .nav-btn:hover {transform:translateY(-1px);border-color:#475569;}
@@ -224,23 +247,33 @@ button:focus-visible,input:focus-visible,select:focus-visible {outline:2px solid
             <span>Automatisme TFT</span>
             <span id="tft-automation-state" class="automation-state">ON</span>
         </label>
+        <label class="automation-control" for="aram-base-companion">
+            <input id="aram-base-companion" type="checkbox" checked disabled onchange="setAramBaseCompanionEnabled(this.checked)">
+            <span>Farfadet de base en ARAM</span>
+            <span id="aram-base-companion-state" class="automation-state">PORO</span>
+        </label>
     </div>
     <div id="automation-error" role="status" aria-live="polite"></div>
     <div class="nav-buttons">
         <button class="nav-btn active" onclick="showSection('monitoring', this)">Monitoring Game</button>
+        <button class="nav-btn" onclick="showSection('history-settings', this)">Historique</button>
         <button class="nav-btn" onclick="showSection('lol-settings', this)">LoL Skins</button>
         <button class="nav-btn" onclick="showSection('mastery-settings', this)">Maîtrise</button>
+        <button class="nav-btn" onclick="showSection('champselect-pull-settings', this)">ChampSelectPull</button>
         <button class="nav-btn" onclick="showSection('tft-settings', this)">TFT Random</button>
     </div>
 </div>
 
 <div id="monitoring-view">
-        <button class="nav-btn" onclick="showSection('champselect-pull-settings', this)">ChampSelectPull</button>
     <div class="diff" id="diff"></div>
     <div id="monitoring" class="container">
         <div id="blue" class="team"></div>
         <div id="red" class="team"></div>
     </div>
+</div>
+
+<div id="history-settings" style="display:none;width:100%;margin:0;padding:0;">
+    <div id="history-content" role="region" aria-label="Historique des parties">Chargement de l’historique…</div>
 </div>
 
 <div id="lol-settings">
@@ -259,15 +292,15 @@ button:focus-visible,input:focus-visible,select:focus-visible {outline:2px solid
     <div id="mastery-content" role="region" aria-label="Maîtrises LoL">Chargement des maîtrises…</div>
 </div>
 
+<div id="champselect-pull-settings">
+    <div id="champselect-pull-content" role="region" aria-label="Pool de champions ChampSelectPull">Chargement de ChampSelectPull…</div>
+</div>
+
 <div id="icon-settings" style="display:none;padding:30px;background:#0f172a;border-radius:14px;margin:25px;">
     <h2>⚙️ Préférences d'icônes Invocateur</h2>
     <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;align-items:center;">
         <input type="text" id="icon-search" class="search" placeholder="🔎 Filtrer par icône..." onkeyup="filterIcons()" style="flex:1;min-width:240px;" />
         <button class="nav-btn" style="margin:0;" onclick="loadIconPrefs()">🔄 Rafraîchir la liste</button>
-<div id="champselect-pull-settings">
-    <div id="champselect-pull-content" role="region" aria-label="Pool de champions ChampSelectPull">Chargement de ChampSelectPull…</div>
-</div>
-
         <button id="toggle-hidden-btn" class="nav-btn" style="margin:0;" onclick="toggleShowHiddenIcons()">Afficher les cachées</button>
     </div>
     <div class="selection-toolbar">
@@ -295,13 +328,15 @@ button:focus-visible,input:focus-visible,select:focus-visible {outline:2px solid
 // Navigation
 let masteryViewLoaded = false;
 let masteryViewLoading = false;
+let champSelectPullViewLoaded = false;
+let champSelectPullViewLoading = false;
+let historyViewLoaded = false;
+let historyViewLoading = false;
 
 async function loadMasteryView() {
     if (masteryViewLoaded || masteryViewLoading) return;
     masteryViewLoading = true;
     const container = document.getElementById("mastery-content");
-let champSelectPullViewLoaded = false;
-let champSelectPullViewLoading = false;
     container.textContent = "Chargement des maîtrises…";
     try {
         const response = await fetch("/mastery-panel", {cache: "no-store"});
@@ -329,11 +364,6 @@ let champSelectPullViewLoading = false;
     }
 }
 
-function showSection(sectionId, button) {
-    document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.remove('active'));
-    button.classList.add('active');
-
-    document.getElementById('monitoring-view').style.display = sectionId === 'monitoring' ? 'block' : 'none';
 async function loadChampSelectPullView() {
     if (champSelectPullViewLoaded || champSelectPullViewLoading) return;
     champSelectPullViewLoading = true;
@@ -364,6 +394,37 @@ async function loadChampSelectPullView() {
     }
 }
 
+async function loadHistoryView() {
+    if (historyViewLoaded || historyViewLoading) return;
+    historyViewLoading = true;
+    const container = document.getElementById("history-content");
+    container.textContent = "Chargement de l’historique…";
+    try {
+        const response = await fetch("/history-panel", {cache: "no-store"});
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const page = new DOMParser().parseFromString(await response.text(), "text/html");
+        const root = page.getElementById("match-history-root");
+        const script = page.querySelector("script");
+        if (!root || !script) throw new Error("La vue Historique est incomplète.");
+        container.replaceChildren(root);
+        const activeScript = document.createElement("script");
+        activeScript.textContent = script.textContent;
+        document.body.append(activeScript);
+        historyViewLoaded = true;
+    } catch (error) {
+        container.textContent = `Impossible de charger l’historique : ${error.message}`;
+        console.error("Erreur chargement de l’historique :", error);
+    } finally {
+        historyViewLoading = false;
+    }
+}
+
+function showSection(sectionId, button) {
+    document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.remove('active'));
+    button.classList.add('active');
+
+    document.getElementById('monitoring-view').style.display = sectionId === 'monitoring' ? 'block' : 'none';
+    document.getElementById('history-settings').style.display = sectionId === 'history-settings' ? 'block' : 'none';
     document.getElementById('lol-settings').style.display = sectionId === 'lol-settings' ? 'block' : 'none';
     document.getElementById('tft-settings').style.display = sectionId === 'tft-settings' ? 'block' : 'none';
     document.getElementById('mastery-settings').style.display = sectionId === 'mastery-settings' ? 'block' : 'none';
@@ -373,13 +434,14 @@ async function loadChampSelectPullView() {
     if (sectionId === 'lol-settings') loadLoLPrefs();
     if (sectionId === 'tft-settings') loadTFTPrefs();
     if (sectionId === 'mastery-settings') loadMasteryView();
+    if (sectionId === 'champselect-pull-settings') loadChampSelectPullView();
+    if (sectionId === 'history-settings') loadHistoryView();
     if (sectionId === 'icon-settings') loadIconPrefs();
 }
 
 function updateAutomationControl(game, enabled) {
     const input = document.getElementById(`${game}-automation`);
     const state = document.getElementById(`${game}-automation-state`);
-    if (sectionId === 'champselect-pull-settings') loadChampSelectPullView();
     input.checked = enabled;
     state.textContent = enabled ? "ON" : "OFF";
     state.classList.toggle("off", !enabled);
@@ -393,13 +455,23 @@ async function loadAutomationStates() {
         if (!response.ok) throw new Error(states.error || `HTTP ${response.status}`);
         updateAutomationControl("lol", states.lol);
         updateAutomationControl("tft", states.tft);
+        updateAramBaseCompanionControl(states.aram_base_companion_enabled);
         document.getElementById("lol-automation").disabled = false;
         document.getElementById("tft-automation").disabled = false;
+        document.getElementById("aram-base-companion").disabled = false;
         error.textContent = "";
     } catch (e) {
         error.textContent = `Impossible de lire les automatismes : ${e.message}`;
         console.error("Erreur lecture automatismes :", e);
     }
+}
+
+function updateAramBaseCompanionControl(enabled) {
+    const input = document.getElementById("aram-base-companion");
+    const state = document.getElementById("aram-base-companion-state");
+    input.checked = enabled;
+    state.textContent = enabled ? "PORO" : "RIBAMBOULE";
+    state.classList.toggle("off", !enabled);
 }
 
 async function setAutomation(game, enabled) {
@@ -420,6 +492,29 @@ async function setAutomation(game, enabled) {
         updateAutomationControl(game, !enabled);
         error.textContent = `Impossible de sauvegarder l'automatisme : ${e.message}`;
         console.error("Erreur sauvegarde automatisme :", e);
+    } finally {
+        input.disabled = false;
+    }
+}
+
+async function setAramBaseCompanionEnabled(enabled) {
+    const input = document.getElementById("aram-base-companion");
+    const error = document.getElementById("automation-error");
+    input.disabled = true;
+    try {
+        const response = await fetch("/set_aram_companion", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({enabled})
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
+    updateAramBaseCompanionControl(result.enabled);
+        error.textContent = "";
+    } catch (e) {
+    updateAramBaseCompanionControl(!enabled);
+        error.textContent = `Impossible de sauvegarder le réglage ARAM : ${e.message}`;
+    console.error("Erreur sauvegarde réglage farfadet ARAM :", e);
     } finally {
         input.disabled = false;
     }
@@ -1087,9 +1182,213 @@ def mastery_data():
     payload, status = get_mastery_data(
         MASTERY_CHAMP_NAMES, MASTERY_CHAMP_IMAGES, MASTERY_DD_VERSION
     )
+    if status == 200:
+        payload = add_pull_favorite_flags(payload)
     response = jsonify(payload)
     response.headers["Cache-Control"] = "no-store"
     return response, status
+
+@app.route("/post-game-mastery-update")
+def mastery_post_game_update():
+    payload, status = get_post_game_mastery_update()
+    response = jsonify(payload)
+    response.headers["Cache-Control"] = "no-store"
+    return response, status
+
+@app.route("/history-panel")
+def history_panel():
+    return HISTORY_HTML.replace("__DD_VERSION__", MASTERY_DD_VERSION or "latest")
+
+@app.route("/history/api/augments")
+def history_augment_catalog():
+    global _HISTORY_AUGMENT_CATALOG
+    if _HISTORY_AUGMENT_CATALOG is None:
+        try:
+            response = requests.get(_HISTORY_AUGMENT_CATALOG_URL, timeout=10)
+            response.raise_for_status()
+            entries = response.json()
+        except (requests.RequestException, ValueError, TypeError) as error:
+            return jsonify({
+                "error": f"Impossible de charger les icônes d’augmentations : {error}"
+            }), 502
+        if not isinstance(entries, list):
+            return jsonify({"error": "Le catalogue d’augmentations renvoyé est invalide."}), 502
+
+        catalog = {}
+        asset_prefix = "/lol-game-data/assets/"
+        for augment in entries:
+            if not isinstance(augment, dict):
+                continue
+            augment_id = augment.get("id")
+            asset_path = augment.get("augmentSmallIconPath")
+            if (
+                isinstance(augment_id, bool)
+                or not str(augment_id).isdigit()
+                or not isinstance(asset_path, str)
+                or not asset_path.startswith(asset_prefix)
+            ):
+                continue
+            asset_path = asset_path[len(asset_prefix):].lower()
+            if ".." in asset_path.split("/"):
+                continue
+            name = augment.get("nameTRA") or augment.get("name")
+            catalog[str(augment_id)] = {
+                "name": name if isinstance(name, str) and name.strip() else f"Augmentation {augment_id}",
+                "image": (
+                    "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/"
+                    f"global/default/{asset_path}"
+                ),
+            }
+        if not catalog:
+            return jsonify({"error": "Le catalogue d’augmentations ne contient aucune icône utilisable."}), 502
+        _HISTORY_AUGMENT_CATALOG = catalog
+
+    response = jsonify({"augments": _HISTORY_AUGMENT_CATALOG})
+    response.headers["Cache-Control"] = "public, max-age=86400"
+    return response
+
+def _add_history_champion_names(games):
+    for game in games:
+        local_id = game["local_champion_id"]
+        game["championName"] = (
+            game.get("local_champion_name")
+            or MASTERY_CHAMP_NAMES.get(
+                local_id,
+                f"Champion {local_id}" if local_id else "Champion inconnu",
+            )
+        )
+        local_image = MASTERY_CHAMP_IMAGES.get(local_id)
+        game["championImage"] = (
+            f"https://ddragon.leagueoflegends.com/cdn/{MASTERY_DD_VERSION}/img/champion/{local_image}"
+            if local_image
+            else None
+        )
+        for player in game["players"]:
+            champion_id = player["champion_id"]
+            player["championName"] = (
+                player.get("champion_name")
+                or MASTERY_CHAMP_NAMES.get(
+                    champion_id,
+                    f"Champion {champion_id}" if champion_id else "Champion inconnu",
+                )
+            )
+            image = MASTERY_CHAMP_IMAGES.get(champion_id)
+            player["championImage"] = (
+                f"https://ddragon.leagueoflegends.com/cdn/{MASTERY_DD_VERSION}/img/champion/{image}"
+                if image
+                else None
+            )
+
+@app.route("/history/api/accounts")
+def history_accounts():
+    try:
+        accounts = list_history_accounts()
+    except (OSError, sqlite3.Error) as error:
+        return jsonify({"error": f"Impossible de lire les comptes de l’historique : {error}"}), 500
+    response = jsonify({"accounts": accounts})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+@app.route("/history/api/games")
+def history_games():
+    try:
+        payload = list_history_games(
+            account_key=request.args.get("account"),
+            limit=request.args.get("limit", 20),
+            offset=request.args.get("offset", 0),
+            mode=request.args.get("mode"),
+            result=request.args.get("result"),
+            days=request.args.get("days"),
+        )
+    except (OSError, sqlite3.Error, ValueError, TypeError) as error:
+        return jsonify({"error": f"Impossible de lire l’historique des parties : {error}"}), 500
+    _add_history_champion_names(payload["games"])
+    response = jsonify(payload)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+@app.route("/history/api/stats")
+def history_stats():
+    try:
+        payload = get_history_stats(
+            account_key=request.args.get("account"),
+            days=request.args.get("days"),
+            mode=request.args.get("mode"),
+        )
+    except (OSError, sqlite3.Error, ValueError, TypeError) as error:
+        return jsonify({"error": f"Impossible de calculer les statistiques : {error}"}), 500
+    for champion in payload["topChampions"]:
+        champion_id = champion["championId"]
+        champion["name"] = (
+            champion.get("championName")
+            or MASTERY_CHAMP_NAMES.get(
+                champion_id,
+                f"Champion {champion_id}" if champion_id else "Champion inconnu",
+            )
+        )
+        image = MASTERY_CHAMP_IMAGES.get(champion_id)
+        champion["image"] = (
+            f"https://ddragon.leagueoflegends.com/cdn/{MASTERY_DD_VERSION}/img/champion/{image}"
+            if image
+            else None
+        )
+    response = jsonify(payload)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+@app.route("/history/api/status")
+def history_status():
+    response = jsonify(get_collector_status())
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+@app.route("/history/api/rank-settings", methods=["GET", "POST", "DELETE"])
+def history_rank_settings():
+    try:
+        if request.method == "GET":
+            payload = get_rank_settings()
+            return jsonify(payload)
+        if request.method == "DELETE":
+            return jsonify(clear_rank_settings())
+
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"error": "Le formulaire de configuration Riot est invalide."}), 400
+        current = get_rank_settings()
+        region = data.get("region", current["region"])
+        api_key = data.get("api_key")
+        if api_key is not None and not isinstance(api_key, str):
+            return jsonify({"error": "La clé Riot doit être du texte."}), 400
+        return jsonify(save_rank_settings(api_key, region))
+    except RiotRankError as error:
+        status_code = {
+            401: 400,
+            403: 400,
+            429: 429,
+        }.get(error.status_code, 502)
+        return jsonify({"error": str(error)}), status_code
+
+@app.route("/history/api/ranks/enrich-current", methods=["POST"])
+def history_enrich_current_ranks():
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify({"error": "Les paramètres de récupération des rangs sont invalides."}), 400
+    try:
+        status = start_current_rank_enrichment(
+            data.get("region"),
+            data.get("account"),
+        )
+    except RiotRankError as error:
+        return jsonify({"error": str(error)}), 400
+    response = jsonify(status)
+    response.headers["Cache-Control"] = "no-store"
+    return response, 202
+
+@app.route("/history/api/ranks/status")
+def history_rank_status():
+    response = jsonify(get_rank_job_status())
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 @app.route("/gameflow-phase")
 def mastery_gameflow_phase():
@@ -1126,8 +1425,6 @@ def prefs():
                 "prefs": prefs_data,
                 "champ_names": CHAMP_NAMES
             })
-    if status == 200:
-        payload = add_pull_favorite_flags(payload)
     except Exception as e:
         print(f"Erreur route /prefs ({prefs_type}): {e}")
         return jsonify({"error": str(e)}), 500
@@ -1162,10 +1459,27 @@ def automation_settings():
         return jsonify({
             "lol": lol_prefs.get("automation_enabled", True),
             "tft": tft_prefs.get("automation_enabled", True),
+            "aram_base_companion_enabled": tft_prefs.get("aram_companion_id") in (None, 66001),
         })
     except (OSError, ValueError) as e:
         print(f"Erreur lecture des automatismes : {e}")
         return jsonify({"error": "Impossible de lire les préférences d’automatisation."}), 500
+
+@app.route("/set_aram_companion", methods=["POST"])
+def set_aram_companion():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get("enabled"), bool):
+        return jsonify({"error": "enabled doit être booléen"}), 400
+
+    try:
+        prefs_data = load_automation_prefs(TFT_PREFS_FILE)
+        prefs_data["aram_companion_id"] = 66001 if data["enabled"] else 67001
+        if not save_prefs(prefs_data, TFT_PREFS_FILE):
+            return jsonify({"error": f"Impossible de sauvegarder {TFT_PREFS_FILE}"}), 500
+    except (OSError, ValueError) as e:
+        print(f"Erreur mise à jour de la mascotte ARAM : {e}")
+        return jsonify({"error": f"Impossible de lire ou mettre à jour {TFT_PREFS_FILE}"}), 500
+    return jsonify({"enabled": data["enabled"]})
 
 def load_automation_prefs(file_path):
     if not os.path.exists(file_path):
@@ -1306,7 +1620,7 @@ def toggle_tft_favorite():
     category = data["category"]
     item_id = data["itemId"]
     add = data["add"]
-    
+
     try:
         item_id_int = int(item_id)
     except (ValueError, TypeError):
@@ -1325,11 +1639,13 @@ def toggle_tft_favorite():
     save_prefs(prefs, TFT_PREFS_FILE)
     return jsonify({"status": "ok"})
 
-def run_hud():
+def run_hud(open_browser=True):
     print("→ HUD démarré → http://127.0.0.1:5000")
-    browser_timer = Timer(1.0, _open_app_page, args=("http://127.0.0.1:5000",))
-    browser_timer.daemon = True
-    browser_timer.start()
+    start_history_collector()
+    if open_browser:
+        browser_timer = Timer(1.0, _open_app_page, args=("http://127.0.0.1:5000",))
+        browser_timer.daemon = True
+        browser_timer.start()
     app.run(port=5000, debug=False, use_reloader=False)
 
 def _open_app_page(url):

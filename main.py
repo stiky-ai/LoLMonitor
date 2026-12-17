@@ -13,22 +13,21 @@ for stream_name in ("stdout", "stderr"):
     elif hasattr(stream, "reconfigure"):
         stream.reconfigure(errors="backslashreplace")
 
-# Imports LoL (existant)
-from hud_monitor import run_hud
-from skin_randomizer import run_skin_randomizer
-
-# Import TFT – placé en haut pour éviter UnboundLocalError
-try:
-    from tft_randomizer import run_tft_randomizer
-except ImportError:
-    print("ATTENTION : tft_randomizer.py non trouvé ou non valide")
-    run_tft_randomizer = None  # sécurité
-
 def run_mastery_server():
     from lol_mastery import run_mastery_app
     run_mastery_app(open_browser=False)
 
-def main():
+
+def main(open_browser=True):
+    from hud_monitor import run_hud
+    from skin_randomizer import run_skin_randomizer
+
+    try:
+        from tft_randomizer import run_tft_randomizer
+    except ImportError:
+        print("ATTENTION : tft_randomizer.py non trouvé ou non valide")
+        run_tft_randomizer = None
+
     mode = "both" if len(sys.argv) == 1 else sys.argv[1].lower()
 
     if mode in ("both", "all"):
@@ -38,7 +37,11 @@ def main():
         t_mastery.start()
         
         # LoL HUD (principal, bloque le thread)
-        t_hud = Thread(target=run_hud, daemon=True)
+        t_hud = Thread(
+            target=run_hud,
+            kwargs={"open_browser": open_browser},
+            daemon=True,
+        )
         t_hud.start()
         
         # Skin Random LoL
@@ -60,10 +63,10 @@ def main():
             print("Arrêt demandé (Ctrl+C)")
 
     elif mode == "hud":
-        print("Lancement du HUD LoL et des maîtrises")
+        print("Lancement du HUD LoL, des maîtrises et de ChampSelectPull")
         t_mastery = Thread(target=run_mastery_server, daemon=True)
         t_mastery.start()
-        run_hud()
+        run_hud(open_browser=open_browser)
 
     elif mode == "skin":
         print("Lancement Skin Randomizer LoL uniquement")
@@ -81,13 +84,24 @@ def main():
         from lol_mastery import run_mastery_app
         run_mastery_app()
 
+    elif mode in ("champselectpull", "pull"):
+        print("Lancement ChampSelectPull uniquement")
+        from champselect_pull import run_champselect_pull_app
+        run_champselect_pull_app()
+
     else:
         print("Modes disponibles :")
         print("  python main.py          → tout (HUD + Maîtrises + Skin + TFT)")
         print("  python main.py hud      → HUD LoL et maîtrises")
         print("  python main.py mastery  → LoLMastery seul")
+        print("  python main.py champselectpull → ChampSelectPull seul")
         print("  python main.py skin     → random skin LoL seul")
         print("  python main.py tft      → random TFT seul")
 
 if __name__ == "__main__":
-    main()
+    if getattr(sys, "frozen", False) and os.name == "nt":
+        from background_mode import run_background
+
+        run_background(main)
+    else:
+        main()

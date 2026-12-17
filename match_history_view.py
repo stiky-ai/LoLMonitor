@@ -44,7 +44,8 @@ HISTORY_HTML = r"""
         }
         #match-history-root .mh-intro { margin: 0; color: var(--mh-muted); line-height: 1.5; }
         #match-history-root button,
-        #match-history-root select {
+        #match-history-root select,
+        #match-history-root input {
             min-height: 38px;
             border: 1px solid var(--mh-border);
             border-radius: 9px;
@@ -53,6 +54,7 @@ HISTORY_HTML = r"""
             font: inherit;
         }
         #match-history-root button { padding: 8px 12px; cursor: pointer; }
+        #match-history-root input { padding: 0 10px; }
         #match-history-root button:hover { border-color: #3b82f6; background: #16263b; }
         #match-history-root button:focus-visible,
         #match-history-root select:focus-visible,
@@ -72,14 +74,28 @@ HISTORY_HTML = r"""
         #match-history-root .mh-mode-legend-item { display: inline-flex; align-items: center; gap: 5px; }
         #match-history-root .mh-mode-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
         #match-history-root .mh-toolbar {
-            display: flex;
-            flex-wrap: wrap;
+            display: grid;
+            grid-template-columns: minmax(0, 1.8fr) repeat(3, minmax(0, 1fr));
             align-items: center;
             gap: 8px;
             margin: 0 auto 12px;
             max-width: 1500px;
         }
-        #match-history-root .mh-toolbar select { min-width: 150px; padding: 0 10px; }
+        #match-history-root .mh-toolbar select {
+            width: 100%; min-width: 0; padding: 0 8px; font-size: .82rem;
+        }
+        #match-history-root .mh-rank-settings {
+            max-width: 1500px; margin: 0 auto 12px; padding: 9px 12px;
+            border: 1px solid var(--mh-border); border-radius: 9px; background: rgba(15, 27, 45, .8);
+        }
+        #match-history-root .mh-rank-settings > summary { color: #bae6fd; cursor: pointer; font-size: .82rem; font-weight: 750; }
+        #match-history-root .mh-rank-settings-body { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; padding-top: 9px; }
+        #match-history-root .mh-rank-settings input { flex: 1 1 240px; min-width: 180px; }
+        #match-history-root .mh-rank-settings select { min-width: 100px; padding: 0 9px; }
+        #match-history-root .mh-rank-settings small { flex: 1 1 100%; color: var(--mh-muted); font-size: .7rem; }
+        #match-history-root .mh-rank-settings a { color: #7dd3fc; }
+        #match-history-root .mh-rank-settings-status { flex: 1 1 100%; color: #a5f3fc; font-size: .72rem; }
+        #match-history-root .mh-rank-settings-status.is-error { color: #fda4af; }
         #match-history-root .mh-layout {
             display: block;
             max-width: 1500px;
@@ -225,6 +241,31 @@ HISTORY_HTML = r"""
             text-overflow: ellipsis; white-space: nowrap;
         }
         #match-history-root .mh-player-copy span { color: var(--mh-muted); font-size: .7rem; }
+        #match-history-root .mh-player-copy .mh-rank-badge {
+            display: inline-flex; align-items: center; gap: 3px; margin-top: 1px;
+            font-size: .74rem; font-weight: 800; line-height: 1.1; white-space: nowrap;
+        }
+        #match-history-root .mh-player-copy .mh-rank-missing {
+            display: block; margin-top: 1px; color: var(--mh-muted); font-size: .65rem;
+        }
+        #match-history-root .mh-rank-badge { display: inline-flex; align-items: center; gap: 3px; min-width: 0; }
+        /* Rank emblem assets have oversized transparent canvases; crop them inside this frame. */
+        #match-history-root .mh-rank-emblem-frame {
+            position: relative; display: block; width: 24px; height: 24px; flex: 0 0 24px; overflow: hidden;
+        }
+        #match-history-root .mh-rank-emblem {
+            position: absolute; top: 50%; left: 50%; width: 500%; max-width: none; height: auto;
+            transform: translate(-50%, -50%);
+        }
+        #match-history-root .mh-rank-label { overflow: hidden; font-size: .76rem; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+        #match-history-root .mh-player-copy .mh-rank-emblem-frame { width: 20px; height: 20px; flex-basis: 20px; }
+        #match-history-root .mh-player-copy .mh-rank-label { font-size: .74rem; }
+        #match-history-root .mh-rank-average { gap: 3px; }
+        #match-history-root .mh-rank-average .mh-rank-emblem-frame { width: 22px; height: 22px; flex-basis: 22px; }
+        #match-history-root .mh-rank-average .mh-rank-label { font-size: .76rem; }
+        #match-history-root .mh-rank-provenance { color: #94a3b8; font-size: .6rem; font-weight: 650; }
+        #match-history-root .mh-game-duration-rank { display: flex; align-items: center; gap: 7px; }
+        #match-history-root .mh-game-duration-rank .mh-duration { white-space: nowrap; }
         #match-history-root .mh-player-kda { color: #e2e8f0; font-size: .75rem; font-weight: 750; white-space: nowrap; }
         #match-history-root .mh-build { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; }
         #match-history-root .mh-build-separator { padding: 0 1px; color: #64748b; font-size: .68rem; line-height: 1; }
@@ -289,6 +330,7 @@ HISTORY_HTML = r"""
         #match-history-root .mh-stat-meter { flex: 1; height: 6px; overflow: hidden; border-radius: 99px; background: #243449; }
         #match-history-root .mh-stat-meter i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #0891b2, #67e8f9); }
         #match-history-root .mh-status { min-height: 22px; max-width: 1500px; margin: 0 auto 7px; color: #a5f3fc; font-size: .82rem; }
+        #match-history-root .mh-status:empty { display: none; }
         #match-history-root .mh-status.is-error { color: #fca5a5; }
         #match-history-root .mh-empty { padding: 30px 16px; color: var(--mh-muted); text-align: center; line-height: 1.6; }
         #match-history-root .mh-load-more { display: block; margin: 10px auto 0; }
@@ -302,6 +344,10 @@ HISTORY_HTML = r"""
             #match-history-root .mh-player-portrait > .mh-champion-avatar { width: 30px; height: 30px; }
         }
         @container (max-width: 700px) {
+            #match-history-root .mh-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            #match-history-root .mh-rank-emblem-frame { width: 22px; height: 22px; flex-basis: 22px; }
+            #match-history-root .mh-player-copy .mh-rank-emblem-frame,
+            #match-history-root .mh-rank-average .mh-rank-emblem-frame { width: 20px; height: 20px; flex-basis: 20px; }
             #match-history-root .mh-header { align-items: flex-start; flex-direction: column; }
             #match-history-root .mh-game {
                 grid-template-columns: 4px minmax(0, 1fr) 34px minmax(0, 1fr) minmax(128px, 1.2fr) 10px;
@@ -346,7 +392,10 @@ HISTORY_HTML = r"""
             #match-history-root .mh-stat-columns { grid-template-columns: 1fr; }
         }
         @container (max-width: 430px) {
-            #match-history-root .mh-toolbar select { flex: 1 1 140px; min-width: 0; }
+            #match-history-root .mh-toolbar select { font-size: .76rem; padding: 0 6px; }
+            #match-history-root .mh-rank-emblem-frame { width: 20px; height: 20px; flex-basis: 20px; }
+            #match-history-root .mh-player-copy .mh-rank-emblem-frame,
+            #match-history-root .mh-rank-average .mh-rank-emblem-frame { width: 18px; height: 18px; flex-basis: 18px; }
             #match-history-root .mh-game { gap: 4px 5px; padding: 7px 5px; }
             #match-history-root .mh-game-meta { font-size: .7rem; }
             #match-history-root .mh-player { gap: 5px 6px; padding: 6px; }
@@ -373,6 +422,40 @@ HISTORY_HTML = r"""
     </div>
     <p id="mh-status" class="mh-status" role="status" aria-live="polite">Chargement de l’historique…</p>
     <p id="mh-collector-status" class="mh-status" role="status" aria-live="polite"></p>
+    <details class="mh-rank-settings">
+        <summary>Classements des joueurs · configuration Riot</summary>
+        <div class="mh-rank-settings-body">
+            <input id="mh-rank-api-key" type="password" autocomplete="off" spellcheck="false"
+                   aria-label="Clé Riot Developer" placeholder="Clé Riot Developer">
+            <select id="mh-rank-region" aria-label="Région Riot">
+                <option value="euw1">EUW1</option>
+                <option value="eun1">EUN1</option>
+                <option value="na1">NA1</option>
+                <option value="br1">BR1</option>
+                <option value="jp1">JP1</option>
+                <option value="kr">KR</option>
+                <option value="la1">LA1</option>
+                <option value="la2">LA2</option>
+                <option value="oc1">OC1</option>
+                <option value="tr1">TR1</option>
+                <option value="ru">RU</option>
+                <option value="ph2">PH2</option>
+                <option value="sg2">SG2</option>
+                <option value="th2">TH2</option>
+                <option value="tw2">TW2</option>
+                <option value="vn2">VN2</option>
+            </select>
+            <button id="mh-rank-save" type="button">Tester et enregistrer</button>
+            <button id="mh-rank-clear" type="button">Effacer la clé</button>
+            <button id="mh-rank-enrich" type="button">Compléter les anciennes parties · rang actuel</button>
+            <small>
+                La clé est conservée localement et envoyée uniquement aux serveurs Riot. Les joueurs sans rang
+                ou non classés sont exclus des moyennes. Les rangs des anciennes parties sont les rangs actuels.
+                <a href="https://developer.riotgames.com/" target="_blank" rel="noopener noreferrer">Obtenir une clé Riot Developer</a>.
+            </small>
+            <span id="mh-rank-settings-status" class="mh-rank-settings-status" role="status" aria-live="polite"></span>
+        </div>
+    </details>
     <div class="mh-toolbar">
         <select id="mh-account" aria-label="Compte de l’historique"></select>
         <select id="mh-period" aria-label="Période">
@@ -423,11 +506,17 @@ HISTORY_HTML = r"""
             const statsNode = root.querySelector("#mh-stats-screen");
             const statusNode = root.querySelector("#mh-status");
             const collectorStatusNode = root.querySelector("#mh-collector-status");
+            const rankSettingsStatusNode = root.querySelector("#mh-rank-settings-status");
             const accountSelect = root.querySelector("#mh-account");
             const periodSelect = root.querySelector("#mh-period");
             const modeSelect = root.querySelector("#mh-mode");
             const resultSelect = root.querySelector("#mh-result");
             const moreButton = root.querySelector("#mh-more");
+            const rankApiKeyInput = root.querySelector("#mh-rank-api-key");
+            const rankRegionSelect = root.querySelector("#mh-rank-region");
+            const rankSaveButton = root.querySelector("#mh-rank-save");
+            const rankClearButton = root.querySelector("#mh-rank-clear");
+            const rankEnrichButton = root.querySelector("#mh-rank-enrich");
             const pageSize = 20;
             let games = [];
             const expandedGameIds = new Set();
@@ -438,6 +527,7 @@ HISTORY_HTML = r"""
             let augmentCatalog = null;
             let augmentCatalogPromise = null;
             let augmentCatalogError = null;
+            let lastRankJobState = null;
             let summonerSpellCatalog = null;
             let summonerSpellCatalogPromise = null;
             let summonerSpellCatalogError = null;
@@ -464,6 +554,11 @@ HISTORY_HTML = r"""
                 statusNode.classList.toggle("is-error", isError);
             }
 
+            function setRankSettingsStatus(message, isError = false) {
+                rankSettingsStatusNode.textContent = message;
+                rankSettingsStatusNode.classList.toggle("is-error", isError);
+            }
+
             function formatNumber(value) {
                 return Number.isFinite(Number(value)) ? Number(value).toLocaleString("fr-FR") : "—";
             }
@@ -478,6 +573,107 @@ HISTORY_HTML = r"""
                 if (value === null || value === undefined || value === "") return "—";
                 if (!Number.isFinite(Number(value))) return "—";
                 return `${formatK(value)}/min`;
+            }
+
+            const RANK_COLORS = {
+                IRON: "#a8a29e",
+                BRONZE: "#d97736",
+                SILVER: "#cbd5e1",
+                GOLD: "#fbbf24",
+                PLATINUM: "#67e8f9",
+                EMERALD: "#34d399",
+                DIAMOND: "#60a5fa",
+                MASTER: "#c084fc",
+                GRANDMASTER: "#fb7185",
+                CHALLENGER: "#facc15"
+            };
+            const RANK_ABBREVIATIONS = {
+                IRON: "IRON",
+                BRONZE: "BRONZE",
+                SILVER: "SILVER",
+                GOLD: "GOLD",
+                PLATINUM: "PLAT",
+                EMERALD: "EM",
+                DIAMOND: "DIAM",
+                MASTER: "MASTER",
+                GRANDMASTER: "GM",
+                CHALLENGER: "CHALL"
+            };
+            function rankLabel(rank) {
+                return rank ? `${rank.tier}${rank.division ? ` ${rank.division}` : ""}` : "Rang indisponible";
+            }
+
+            function rankBadgeLabel(rank) {
+                if (!rank) return "Rang indisponible";
+                const tier = String(rank.tier || "");
+                const abbreviation = RANK_ABBREVIATIONS[tier.toUpperCase()] || tier.toUpperCase();
+                return `${abbreviation}${rank.division ? ` ${rank.division}` : ""}`;
+            }
+
+            function rankDetails(rank) {
+                return `${rank.queueLabel || (rank.queueType === "RANKED_SOLO_5x5" ? "Solo/Duo" : "Flex")} : ${rankLabel(rank)} · ${formatNumber(rank.leaguePoints)} LP`;
+            }
+
+            function rankProvenanceDescription(source) {
+                if (source === "current") return "Rang actuel, pas historique.";
+                if (source === "match_end") return "Rang capturé après la partie.";
+                if (source === "mixed") return "Moyenne calculée avec des rangs d’origines différentes.";
+                return "";
+            }
+
+            function rankTooltip(player, rank) {
+                const ranks = Array.isArray(player.rank_entries) ? player.rank_entries : [];
+                const lines = ranks.map(rankDetails);
+                if (!lines.length) lines.push("Aucun rang classé disponible.");
+                const provenance = rankProvenanceDescription(player.rank_source);
+                if (provenance) lines.push(provenance);
+                if (player.rank_captured_at) lines.push(`Relevé : ${formatDate(player.rank_captured_at)}`);
+                if (rank && !ranks.some(entry => entry.queueType === rank.queueType)) {
+                    lines.push(`Rang affiché : ${rankLabel(rank)}`);
+                }
+                return lines.join("\n");
+            }
+
+            function rankNode(rank, className = "", title = "", source = null) {
+                if (!rank) return null;
+                const badge = element("span", `mh-rank-badge ${className}`.trim());
+                const label = rankBadgeLabel(rank);
+                const emblemFrame = element("span", "mh-rank-emblem-frame");
+                const emblem = element("img", "mh-rank-emblem");
+                emblem.src = (
+                    "https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/"
+                    + `global/default/ranked-emblem/emblem-${rank.tier.toLowerCase()}.png`
+                );
+                emblem.alt = `${rank.tier} emblem`;
+                emblem.loading = "lazy";
+                emblem.onerror = () => emblemFrame.remove();
+                const text = element("span", "mh-rank-label", label);
+                text.style.color = RANK_COLORS[rank.tier] || "#cbd5e1";
+                emblemFrame.append(emblem);
+                badge.append(emblemFrame, text);
+                const rankSource = source || rank.source;
+                if (rankSource === "mixed") {
+                    badge.append(element("span", "mh-rank-provenance", "mixte"));
+                }
+                const provenance = rankProvenanceDescription(rankSource);
+                if (title || provenance) {
+                    badge.title = [title, provenance && !title.includes(provenance) ? provenance : ""]
+                        .filter(Boolean)
+                        .join("\n");
+                }
+                return badge;
+            }
+
+            function playerRankNode(player) {
+                const rank = player.display_rank;
+                if (rank) return rankNode(rank, "", rankTooltip(player, rank), player.rank_source);
+                const missing = element(
+                    "span",
+                    "mh-rank-missing",
+                    player.rank_source ? "Non classé" : "Rang indisponible"
+                );
+                missing.title = rankTooltip(player, null);
+                return missing;
             }
 
             function loadAugmentCatalog() {
@@ -769,7 +965,17 @@ HISTORY_HTML = r"""
                 }
                 const meta = element("span", "mh-game-meta");
                 const dateParts = formatGameDateParts(game.played_at);
-                meta.append(element("span", "", formatDuration(game.game_length_seconds)));
+                const durationRank = element("span", "mh-game-duration-rank");
+                const matchAverage = game.rank_average;
+                const averageBadge = rankNode(
+                    matchAverage,
+                    "mh-rank-average",
+                    matchAverage ? `Rang moyen de la partie · ${rankLabel(matchAverage)}` : "Rang moyen indisponible",
+                    matchAverage && matchAverage.source
+                );
+                if (averageBadge) durationRank.append(averageBadge);
+                durationRank.append(element("span", "mh-duration", formatDuration(game.game_length_seconds)));
+                meta.append(durationRank);
                 const dateTime = element("span", "mh-game-date-time");
                 dateTime.append(element("span", "", dateParts[0]));
                 dateTime.append(element("span", "mh-date-time-separator", "·"));
@@ -1016,7 +1222,7 @@ HISTORY_HTML = r"""
                 const displayName = player.summoner_name || riotName || (isLocal && accountName) || "Invocateur inconnu";
                 const name = element("strong", "", displayName);
                 copy.append(playerLink(player, name));
-                copy.append(element("span", "", player.championName || `Champion ${player.champion_id || "?"}`));
+                copy.append(playerRankNode(player));
                 identity.append(copy);
                 return identity;
             }
@@ -1046,6 +1252,16 @@ HISTORY_HTML = r"""
                 const head = element("div", "mh-team-head");
                 const sideLabel = side === "blue" ? "CÔTÉ BLEU" : side === "red" ? "CÔTÉ ROUGE" : "ÉQUIPE";
                 head.append(element("span", "", sideLabel));
+                const teamAverage = game.team_rank_averages
+                    ? game.team_rank_averages[String(teamId)]
+                    : null;
+                const teamAverageBadge = rankNode(
+                    teamAverage,
+                    "mh-rank-average",
+                    teamAverage ? `Rang moyen de l’équipe · ${rankLabel(teamAverage)}` : "Rang moyen indisponible",
+                    teamAverage && teamAverage.source
+                );
+                if (teamAverageBadge) head.append(teamAverageBadge);
                 const summary = element("span", "mh-team-summary");
                 summary.append(kdaNode(kills, deaths, assists, "mh-team-kda"));
                 summary.append(element("span", "mh-kda-separator", "·"));
@@ -1153,7 +1369,7 @@ HISTORY_HTML = r"""
                     const data = await response.json();
                     if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
                     renderListAfterRefresh(data);
-                    setStatus(`${total} partie(s) enregistrée(s) pour les filtres choisis.`);
+                    setStatus("");
                 } catch (error) {
                     setStatus(`Impossible de charger l’historique : ${error.message}`, true);
                 }
@@ -1287,10 +1503,57 @@ HISTORY_HTML = r"""
                 }
             }
 
+            async function loadRankSettings() {
+                try {
+                    const response = await fetch("/history/api/rank-settings", {cache: "no-store"});
+                    const settings = await response.json();
+                    if (!response.ok) throw new Error(settings.error || `HTTP ${response.status}`);
+                    rankRegionSelect.value = settings.region || "euw1";
+                    rankApiKeyInput.placeholder = settings.configured
+                        ? "Clé enregistrée · vide pour conserver"
+                        : "Clé Riot Developer";
+                    rankClearButton.disabled = !settings.configured;
+                    rankEnrichButton.disabled = !settings.configured;
+                    if (settings.configured && !rankSettingsStatusNode.textContent) {
+                        setRankSettingsStatus("Clé Riot configurée; le rang des parties importées peut être complété.");
+                    }
+                } catch (error) {
+                    setRankSettingsStatus(`Configuration Riot indisponible : ${error.message}`, true);
+                }
+            }
+
+            async function loadRankJobStatus() {
+                try {
+                    const response = await fetch("/history/api/ranks/status", {cache: "no-store"});
+                    const status = await response.json();
+                    if (!response.ok) throw new Error(status.error || `HTTP ${response.status}`);
+                    const active = status.state === "running" || status.state === "queued";
+                    rankEnrichButton.disabled = active || rankClearButton.disabled;
+                    const progress = status.total
+                        ? ` · ${status.completed}/${status.total}`
+                        : "";
+                    if (status.message) {
+                        setRankSettingsStatus(`${status.message}${progress}`, status.state === "error");
+                    }
+                    if (
+                        (lastRankJobState === "running" || lastRankJobState === "queued")
+                        && status.state === "completed"
+                        && activeView === "history"
+                    ) {
+                        await loadGames();
+                    }
+                    lastRankJobState = status.state;
+                } catch (error) {
+                    setRankSettingsStatus(`État des rangs indisponible : ${error.message}`, true);
+                }
+            }
+
             async function refresh() {
                 try {
                     await loadAccounts();
+                    await loadRankSettings();
                     await loadCollectorStatus();
+                    await loadRankJobStatus();
                     if (activeView === "history") await loadGames();
                     else await loadStats();
                 } catch (error) {
@@ -1315,6 +1578,62 @@ HISTORY_HTML = r"""
                 loadStats();
             });
             root.querySelector("#mh-refresh").addEventListener("click", refresh);
+            rankSaveButton.addEventListener("click", async () => {
+                rankSaveButton.disabled = true;
+                setRankSettingsStatus("Vérification de la clé auprès de Riot…");
+                try {
+                    const response = await fetch("/history/api/rank-settings", {
+                        method: "POST",
+                        headers: {"Content-Type": "application/json"},
+                        body: JSON.stringify({
+                            api_key: rankApiKeyInput.value,
+                            region: rankRegionSelect.value
+                        })
+                    });
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+                    rankApiKeyInput.value = "";
+                    setRankSettingsStatus("Clé vérifiée et enregistrée localement.");
+                    await loadRankSettings();
+                } catch (error) {
+                    setRankSettingsStatus(`Impossible d’enregistrer la clé : ${error.message}`, true);
+                } finally {
+                    rankSaveButton.disabled = false;
+                }
+            });
+            rankClearButton.addEventListener("click", async () => {
+                try {
+                    const response = await fetch("/history/api/rank-settings", {method: "DELETE"});
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+                    rankApiKeyInput.value = "";
+                    setRankSettingsStatus("Clé Riot effacée.");
+                    await loadRankSettings();
+                } catch (error) {
+                    setRankSettingsStatus(`Impossible d’effacer la clé : ${error.message}`, true);
+                }
+            });
+            rankEnrichButton.addEventListener("click", async () => {
+                rankEnrichButton.disabled = true;
+                setRankSettingsStatus("Mise en file de la récupération des rangs actuels…");
+                try {
+                    const response = await fetch("/history/api/ranks/enrich-current", {
+                        method: "POST",
+                        headers: {"Content-Type": "application/json"},
+                        body: JSON.stringify({
+                            region: rankRegionSelect.value,
+                            account: accountSelect.value
+                        })
+                    });
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+                    setRankSettingsStatus(data.message || "Récupération des rangs en attente…");
+                    await loadRankJobStatus();
+                } catch (error) {
+                    setRankSettingsStatus(`Impossible de récupérer les rangs : ${error.message}`, true);
+                    rankEnrichButton.disabled = false;
+                }
+            });
             [accountSelect, periodSelect, modeSelect, resultSelect].forEach(select =>
                 select.addEventListener("change", () => activeView === "history" ? loadGames() : loadStats())
             );
@@ -1325,6 +1644,7 @@ HISTORY_HTML = r"""
 
             refresh();
             window.setInterval(loadCollectorStatus, 5000);
+            window.setInterval(loadRankJobStatus, 5000);
         })();
     </script>
 </main>

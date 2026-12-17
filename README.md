@@ -6,7 +6,7 @@ LoLMonitor réunit un HUD accessible dans le navigateur, des outils de suivi et 
 
 [Télécharger la dernière version Windows](https://github.com/stiky-ai/LoLMonitor/releases/latest)
 
-Des versions autonomes de **LoLMastery**, **LoLRandomSkin** et **TFTRandomSkin** sont aussi publiées dans la [liste des releases](https://github.com/stiky-ai/LoLMonitor/releases).
+Des versions autonomes de **LoLMastery**, **ChampSelectPull**, **LoLRandomSkin** et **TFTRandomSkin** sont aussi publiées dans la [liste des releases](https://github.com/stiky-ai/LoLMonitor/releases).
 
 > **À savoir :** LoLMonitor est un projet communautaire non officiel, sans affiliation ni approbation de Riot Games. Certaines fonctions utilisent l'API locale du client Riot, qui n'est pas une API publique stable. Elles peuvent cesser de fonctionner après une mise à jour du jeu ou du client.
 
@@ -25,10 +25,11 @@ Des versions autonomes de **LoLMastery**, **LoLRandomSkin** et **TFTRandomSkin**
 
 - **HUD LoL dans le navigateur** : suivi en direct des équipes, estimation de l'or à partir des objets, différence d'or et minuteurs de sorts.
 - **Maîtrises** : consultation des maîtrises du compte connecté, actualisation automatique à la fin d'une partie LoL et bouton d'actualisation manuelle. Pendant la sélection, les champions alliés choisis et ceux disponibles sur le banc ARAM sont signalés dans la liste.
+- **Historique LoL** : sauvegarde locale des nouvelles parties détectées par le client et prise en charge des imports ponctuels OP.GG ou de l’historique LCU avec leur provenance, filtres par mode/période, tableau des joueurs, builds (avec icônes des augmentations quand disponibles), rangs par joueur et moyennes d’équipe/de partie si l’API Riot est configurée, dégâts proportionnels au maximum, DPM et statistiques avancées. Les deltas LP et de maîtrise ne sont affichés que s'ils sont vérifiables.
 - **ChampSelectPull** : pool configurable par poste avec icônes LoL; choisir une suggestion ajoute immédiatement le champion. Les réglages de poste de chaque carte sont repliés par défaut et s’ouvrent avec le chevron. ARAM est activé par défaut mais ignoré par les filtres au départ. Le bouton **ALL** réinitialise les filtres; clic gauche filtre sur un seul poste, clic molette ajoute ou retire des postes en OU, clic droit exclut un poste. Tri alphabétique ou par maîtrise; les champions bannis/verrouillés sont grisés et les favoris ARAM portent un cœur dans Maîtrise.
 - **Préférences LoL** : bibliothèque de skins et favoris, avec sélection automatique de skins et de sorts d'invocateur pendant la sélection des champions.
 - **Icônes d'invocateur** : préférences d'icône par défaut ou par champion.
-- **Cosmétiques TFT** : favoris et sélection automatique de compagnons, skins de carte, dégâts et zoom; sélection du compagnon prévue par le programme en ARAM.
+- **Cosmétiques TFT** : favoris et sélection automatique de compagnons, skins de carte, dégâts et zoom; le bouton **Farfadet de base en ARAM** en haut de l'interface choisit le Poro de base.
 - **Automatismes indépendants** : interrupteurs LoL et TFT toujours visibles en haut du HUD, avec un état mémorisé séparément pour chaque jeu.
 
 Le HUD web est servi localement sur **http://127.0.0.1:5000**. Il n'est pas nécessaire de rendre ce port accessible depuis Internet.
@@ -37,18 +38,30 @@ Le HUD web est servi localement sur **http://127.0.0.1:5000**. Il n'est pas néc
 
 1. Ouvrez la page [Dernière version](https://github.com/stiky-ai/LoLMonitor/releases/latest) et téléchargez `LoLMonitor-windows-x64.zip`.
 2. Extrayez **tout** le contenu du ZIP dans un dossier, par exemple `Documents\LoLMonitor`.
-3. Lancez `LoLMonitor.exe`. Une fenêtre de console reste ouverte pendant l'exécution, et le HUD s'ouvre automatiquement dans votre navigateur par défaut.
-4. Si nécessaire, ouvrez **http://127.0.0.1:5000** manuellement.
-5. Pour les fonctions qui utilisent le client Riot, démarrez League of Legends et connectez-vous. Pour les données en partie, lancez également une partie.
+3. Lancez `LoLMonitor.exe`. Une icône LoLMonitor apparaît dans la zone de notification et le HUD s'ouvre dans votre navigateur.
+4. Au premier lancement, choisissez si LoLMonitor doit démarrer avec Windows. Ce choix est facultatif et modifiable ensuite dans le menu de l'icône.
+5. Cliquez sur l'icône pour rouvrir le HUD, afficher les journaux en direct ou quitter LoLMonitor.
+6. Pour les fonctions qui utilisent le client Riot, démarrez League of Legends et connectez-vous. Pour les données en partie, lancez également une partie.
 
-Fermez la fenêtre de console pour arrêter LoLMonitor. L'exécutable Windows est autonome : Python n'a pas besoin d'être installé.
+LoLMonitor fonctionne sans fenêtre de terminal. Les journaux sont conservés localement dans `%LOCALAPPDATA%\LoLMonitor\logs` et consultables depuis l'icône. L'exécutable Windows est autonome : Python n'a pas besoin d'être installé.
 
 ### Prérequis et limites
 
 - Windows 64 bits.
 - Le client Riot doit être ouvert et connecté pour les fonctions qui lisent ou appliquent des sélections via la LCU.
 - Une connexion Internet est utilisée pour récupérer les noms, versions et images publiques de **Data Dragon**. Sans réseau, certaines images ou informations peuvent manquer.
-- Le HUD, les maîtrises et le client utilisent des ports locaux fixes (HUD : `5000`; maîtrises : `5001`; API de données de partie : `2999`). Si l'un des ports du HUD ou des maîtrises est déjà occupé, son serveur ne pourra pas démarrer.
+- Les icônes d’augmentations de l’Historique proviennent également du catalogue public CommunityDragon; elles restent facultatives et ne bloquent pas l’affichage des parties.
+- La récupération des rangs des joueurs est facultative et nécessite une clé Riot Developer dans les réglages de l’Historique; voir [Configurer les rangs de l’Historique](#configurer-les-rangs-de-lhistorique).
+- Le HUD, les maîtrises, ChampSelectPull autonome et le client utilisent des ports locaux fixes (HUD : `5000`; maîtrises : `5001`; ChampSelectPull : `5002`; API de données de partie : `2999`). Si l'un des ports des applications est déjà occupé, son serveur ne pourra pas démarrer.
+
+### Configurer les rangs de l’Historique
+
+1. Connectez-vous sur le [portail Riot Developer](https://developer.riotgames.com/) avec votre compte Riot et récupérez une clé API de développement depuis le tableau de bord. Pour un usage personnel régulier, consultez les conditions et le processus de validation des produits Riot dans ce portail. Une clé de développement peut expirer; si LoLMonitor signale qu’elle est invalide, renouvelez-la dans le portail.
+2. Dans le HUD, ouvrez **Historique** puis **Classements des joueurs · configuration Riot**. Choisissez la région de plateforme de votre compte (par exemple **EUW1**), collez la clé dans le champ masqué et cliquez sur **Tester et enregistrer**.
+3. Pour compléter les parties déjà importées, cliquez sur **Compléter les anciennes parties · rang actuel**. Les données récupérées après coup sont indiquées comme **actuel**; elles ne représentent pas nécessairement le rang du joueur à la date de la partie. Les nouvelles parties sont relevées après leur fin.
+4. Pour supprimer la clé locale, utilisez **Effacer la clé**. Sans clé valide ou en cas de limite réseau, les rangs restent indisponibles, sans bloquer l’enregistrement ni l’affichage des parties.
+
+La clé n’est jamais renvoyée à la page web ni ajoutée aux journaux. Depuis les sources, elle est conservée dans `riot_api_key.json` à la racine du projet, fichier ignoré par Git. Dans l’exécutable Windows, elle est conservée dans `%LOCALAPPDATA%\LoLMonitor\riot_api_key.json`. N’envoyez ni ne partagez ce fichier.
 
 ## Lancer depuis les sources
 
@@ -71,26 +84,29 @@ Pour le développement ou pour exécuter le projet avec Python :
 Modes disponibles :
 
 ```powershell
-python main.py hud      # HUD et maîtrises uniquement
+python main.py hud      # HUD, maîtrises et ChampSelectPull
 python main.py mastery  # LoLMastery autonome
+python main.py champselectpull  # ChampSelectPull autonome
 python main.py skin     # sélection automatique LoL uniquement
 python main.py tft      # sélection automatique TFT uniquement
 ```
 
-Le mode par défaut (sans argument) démarre le HUD, les maîtrises, le randomizer LoL et le randomizer TFT; le HUD global s'ouvre automatiquement dans le navigateur par défaut. L'onglet **Maîtrise** du HUD affiche LoLMastery. Les interrupteurs LoL et TFT reflètent les états persistés dans `skin_prefs.json` et `tft_prefs.json`; ils empêchent les randomizers d'appliquer des changements quand ils sont sur OFF. Le mode `mastery` et le lanceur direct `python lol_mastery.py` ouvrent LoLMastery seul dans le navigateur. Le HUD global reste sur **http://127.0.0.1:5000** et le serveur LoLMastery sur **http://127.0.0.1:5001**. Pour les développeurs, `lol_hud.py` est également un HUD LoL autonome.
+Le mode par défaut (sans argument) démarre le HUD, le randomizer LoL et le randomizer TFT; le HUD global s'ouvre automatiquement dans le navigateur par défaut. Les onglets **Historique**, **Maîtrise** et **ChampSelectPull** sont intégrés au HUD. Le mode `mastery` et le lanceur direct `python lol_mastery.py` ouvrent LoLMastery seul; le mode `champselectpull` et `python champselect_pull.py` ouvrent ChampSelectPull seul. Le pool est conservé dans `champselect_pull_prefs.json`, partagé entre les deux interfaces. Le HUD global est sur **http://127.0.0.1:5000**, LoLMastery sur **http://127.0.0.1:5001** et ChampSelectPull autonome sur **http://127.0.0.1:5002**. Pour les développeurs, `lol_hud.py` est également un HUD LoL autonome.
 
 ### Repères dans le code
 
 | Fichier | Rôle |
 |---|---|
 | `main.py` | Lance le HUD, les maîtrises et les randomizers, ou un mode individuel. |
+| `background_mode.py` | Icône de notification, journaux en direct et démarrage Windows de la release LoLMonitor. |
 | `hud_monitor.py` | HUD LoL/TFT, interrupteurs d'automatisation, routes web locales et préférences. |
+| `match_history_service.py`, `match_history_view.py` | Collecte LCU, stockage SQLite local et vue Historique/Statistiques. |
 | `lol_mastery.py` | Application web autonome de consultation des maîtrises. |
+| `champselect_pull.py` | Vue intégrée au HUD et application autonome ChampSelectPull. |
+| `champselect_pull_service.py` | Préférences locales partagées de pool et favoris ChampSelectPull. |
 | `mastery_service.py` | Chargement des maîtrises depuis le client Riot et catalogue Data Dragon partagé. |
 | `skin_randomizer.py` | Sélection LoL des skins, sorts et icônes via la LCU. |
 | `tft_randomizer.py` | Sélection des cosmétiques TFT via la LCU. |
-| `champselect_pull.py` | Vue intégrée au HUD et application autonome ChampSelectPull. |
-| `champselect_pull_service.py` | Préférences locales partagées de pool et favoris ChampSelectPull. |
 | `lol_random_skin.py`, `tft_random_skin.py` | Points d'entrée des exécutables LoLRandomSkin et TFTRandomSkin. |
 | `prefs_manager.py` | Fonctions de gestion des préférences LoL. |
 | `test_tft_endpoints.py` | Diagnostic manuel des endpoints TFT; nécessite un client Riot actif et écrit un journal. |
@@ -101,6 +117,10 @@ Le mode par défaut (sans argument) démarre le HUD, les maîtrises, le randomiz
 - Le mot de passe temporaire du fichier `lockfile` Riot sert à authentifier les requêtes locales à la LCU. Il n'est pas nécessaire de le copier dans la configuration de LoLMonitor. Ne le partagez pas, et ne partagez pas de journaux qui pourraient contenir des réponses du client.
 - Data Dragon fournit des données et images publiques. Le projet peut nécessiter Internet pour les récupérer; les appels à Data Dragon ne nécessitent pas les identifiants LCU.
 - Les préférences et l’état ON/OFF des automatismes sont enregistrés séparément dans `skin_prefs.json` (LoL) et `tft_prefs.json` (TFT), dans le répertoire de travail de l'application. Les automatismes sont actifs par défaut pour les préférences existantes. Ces fichiers sont créés ou mis à jour à l'utilisation et ne sont **pas** inclus dans l'archive de release. Conservez-en une copie si vous souhaitez sauvegarder favoris et préférences.
+- Le choix de démarrage Windows est enregistré pour l'utilisateur actuel; il peut être modifié dans le menu de l'icône. Les journaux restent sur le PC, sont limités en taille et accessibles en direct depuis cette icône.
+- Le pool ChampSelectPull et ses postes sont enregistrés localement dans `champselect_pull_prefs.json`, dans le répertoire de travail. Cette configuration est partagée entre le HUD et l'application autonome, conservée entre les connexions et non incluse dans l'archive.
+- L'Historique conserve les parties détectées par le client et les parties importées ponctuellement depuis OP.GG ou l’historique LCU dans `%LOCALAPPDATA%\LoLMonitor\match_history.sqlite3`; leur provenance est indiquée. Les parties et statistiques des joueurs restent sur cet appareil. Les champs absents de la source restent indisponibles; LP et maîtrise ne sont affichés que s'ils sont confirmés. Supprime ce fichier si tu veux effacer l'historique.
+- Si la clé Riot est configurée, les identifiants Riot des joueurs sont envoyés à l’API officielle de Riot pour récupérer leurs classements actuels. La clé reste locale (fichier `riot_api_key.json`, ignoré par Git dans les sources, ou `%LOCALAPPDATA%\LoLMonitor\riot_api_key.json` dans l’exécutable). Les rangs récupérés après coup sont marqués comme actuels; les instantanés des nouvelles parties sont enregistrés après le match.
 - LoLMastery conserve jusqu’à 50 gains réels de maîtrise dans `%LOCALAPPDATA%\LoLMonitor\mastery_gain_samples.json` afin de calibrer une estimation médiane après trois gains. Les gains estimés sont marqués comme provisoires; ils ne changent ni niveau ni jetons et sont remplacés si le client fournit ensuite une valeur réelle.
 - Fermez l'application si vous ne souhaitez plus qu'elle interroge le client local.
 
@@ -108,7 +128,7 @@ Le mode par défaut (sans argument) démarre le HUD, les maîtrises, le randomiz
 
 | Problème | À essayer |
 |---|---|
-| La page ne s'ouvre pas | Vérifiez que la fenêtre de console est toujours ouverte et que le démarrage n'indique pas un port déjà utilisé. Essayez `http://127.0.0.1:5000`. |
+| La page ne s'ouvre pas | Vérifiez que l'icône LoLMonitor est présente et consultez les journaux depuis son menu. Essayez `http://127.0.0.1:5000`; un port déjà utilisé peut empêcher le HUD de démarrer. |
 | Aucune donnée de partie | Démarrez une partie de League of Legends. Les données en direct ne sont pas disponibles dans le lobby. |
 | Bibliothèque ou maîtrises indisponibles | Vérifiez que le client Riot est ouvert, que vous êtes connecté et que le compte attendu est actif. |
 | Maîtrises inchangées après une partie | L’application utilise d’abord le résultat de maîtrise de fin de partie ou le delta réellement observé entre les totaux avant et après partie. Si aucune valeur réelle n’est disponible, elle attend trois gains réels enregistrés avant d’afficher une estimation provisoire; le niveau et les jetons ne sont jamais estimés. |
@@ -122,15 +142,16 @@ Les releases Windows sont construites par GitHub Actions, dans ce même dépôt.
 ```powershell
 git tag v1.0.1                         # LoLMonitor : HUD + maîtrises + LoL + TFT
 git tag LoLMastery-v1.0.0              # application de maîtrises autonome
+git tag ChampSelectPull-v1.0.0         # application ChampSelectPull autonome
 git tag LoLRandomSkin-v1.0.0           # sélection automatique LoL
 git tag TFTRandomSkin-v1.0.0           # sélection automatique TFT
-git push origin v1.0.1 LoLMastery-v1.0.0 LoLRandomSkin-v1.0.0 TFTRandomSkin-v1.0.0
+git push origin v1.0.1 LoLMastery-v1.0.0 ChampSelectPull-v1.0.0 LoLRandomSkin-v1.0.0 TFTRandomSkin-v1.0.0
 ```
 
-Les tags ont des versions indépendantes. Les noms d’archives sont `LoLMonitor-windows-x64.zip`, `LoLMastery-windows-x64.zip`, `LoLRandomSkin-windows-x64.zip` et `TFTRandomSkin-windows-x64.zip`. Seule la release globale LoLMonitor reste la « dernière version » proposée par le lien de téléchargement principal. Aucun des ZIP ne contient les préférences locales. Pour exécuter les vérifications Python de base :
+Les tags ont des versions indépendantes. Les noms d'archives sont `LoLMonitor-windows-x64.zip`, `LoLMastery-windows-x64.zip`, `ChampSelectPull-windows-x64.zip`, `LoLRandomSkin-windows-x64.zip` et `TFTRandomSkin-windows-x64.zip`. Seule la release globale LoLMonitor reste la « dernière version » proposée par le lien de téléchargement principal. Aucun des ZIP ne contient les préférences locales. Pour exécuter les vérifications Python de base :
 
 ```powershell
-python -m py_compile main.py hud_monitor.py mastery_service.py lol_mastery.py lol_random_skin.py skin_randomizer.py tft_randomizer.py tft_random_skin.py prefs_manager.py
+python -m py_compile main.py hud_monitor.py mastery_service.py match_history_service.py match_history_view.py lol_mastery.py champselect_pull.py champselect_pull_service.py lol_random_skin.py skin_randomizer.py tft_randomizer.py tft_random_skin.py prefs_manager.py
 ```
 
 ## Licence
@@ -147,7 +168,7 @@ LoLMonitor combines a browser-based HUD, game data views, and cosmetic selection
 
 [Download the latest Windows release](https://github.com/stiky-ai/LoLMonitor/releases/latest)
 
-Standalone **LoLMastery**, **LoLRandomSkin**, and **TFTRandomSkin** builds are also available from the [release list](https://github.com/stiky-ai/LoLMonitor/releases).
+Standalone **LoLMastery**, **ChampSelectPull**, **LoLRandomSkin**, and **TFTRandomSkin** builds are also available from the [release list](https://github.com/stiky-ai/LoLMonitor/releases).
 
 > **Please note:** LoLMonitor is an unofficial community project, not affiliated with or endorsed by Riot Games. Some features rely on the Riot Client's local API, which is not a stable public API. They may stop working after a game or client update.
 
@@ -155,9 +176,11 @@ Standalone **LoLMastery**, **LoLRandomSkin**, and **TFTRandomSkin** builds are a
 
 - **League HUD in your browser:** live team data, item-based gold estimates, gold difference, and summoner-spell timers.
 - **Masteries:** view mastery data for the account connected to the client, with automatic refresh after League matches and a manual refresh button.
+- **League match history:** save new matches locally from the Riot Client and support one-time OP.GG or LCU history imports with provenance markers. Filter by mode/period, inspect player builds (including augment icons when available), player ranks and team/match averages when Riot API is configured, scoreboards, damage bars and advanced stats. LP and mastery deltas are shown only when confirmed.
+- **ChampSelectPull:** configure a champion pool by position with League icons; selecting a suggestion adds the champion immediately. Each card’s position controls are collapsed by default and open with the chevron. ARAM is enabled by default but ignored by filters initially. The **ALL** button resets filters; left-click filters to one position, middle-click adds or removes positions with OR, and right-click excludes a position. Sort alphabetically or by mastery. Banned/locked champions are dimmed, and ARAM favorites show a heart in the Masteries view.
 - **League preferences:** skin library and favorites, with automatic skin and summoner-spell selection during champion select.
 - **Summoner icons:** default and per-champion icon preferences.
-- **TFT cosmetics:** favorites and automatic selection for companions, map, damage, and zoom skins; the program also selects a companion in ARAM.
+- **TFT cosmetics:** favorites and automatic selection for companions, map, damage, and zoom skins; the **Base TFT companion in ARAM** switch at the top of the interface selects the default Poro.
 - **Independent automation controls:** persistent LoL and TFT switches stay visible at the top of every HUD section.
 
 The web HUD runs locally at **http://127.0.0.1:5000**. You do not need to expose this port to the Internet.
@@ -166,18 +189,30 @@ The web HUD runs locally at **http://127.0.0.1:5000**. You do not need to expose
 
 1. Open [Latest release](https://github.com/stiky-ai/LoLMonitor/releases/latest) and download `LoLMonitor-windows-x64.zip`.
 2. Extract **all** files from the ZIP into a folder, such as `Documents\LoLMonitor`.
-3. Run `LoLMonitor.exe`. A console window stays open while the app runs, and the HUD opens automatically in your default browser.
-4. If needed, open **http://127.0.0.1:5000** manually.
-5. For features that use the Riot Client, start League of Legends and sign in. For live match data, also start a game.
+3. Run `LoLMonitor.exe`. A LoLMonitor icon appears in the notification area and the HUD opens in your browser.
+4. On first launch, choose whether LoLMonitor should start with Windows. This is optional and can be changed later from the icon menu.
+5. Use the icon menu to reopen the HUD, view live logs, or quit LoLMonitor.
+6. For features that use the Riot Client, start League of Legends and sign in. For live match data, also start a game.
 
-Close the console window to stop LoLMonitor. The Windows executable is standalone; Python does not need to be installed.
+LoLMonitor runs without a terminal window. Logs are stored locally under `%LOCALAPPDATA%\LoLMonitor\logs` and can be viewed from the icon. The Windows executable is standalone; Python does not need to be installed.
 
 ### Requirements and limitations
 
 - 64-bit Windows.
 - The Riot Client must be open and signed in for features that read or apply selections through the LCU.
 - An Internet connection is used to retrieve public **Data Dragon** names, versions, and images. Some images or information may be missing while offline.
-- The HUD, masteries, and client use fixed local ports (HUD: `5000`; masteries: `5001`; in-game data API: `2999`). If either app port is already in use, its server cannot start.
+- Match-history augment icons also use CommunityDragon's public catalog and are optional; they do not prevent match data from being displayed.
+- Match ranks are optional and require a Riot Developer API key; see [Configuring match-history ranks](#configuring-match-history-ranks).
+- The HUD, masteries, standalone ChampSelectPull, and client use fixed local ports (HUD: `5000`; masteries: `5001`; ChampSelectPull: `5002`; in-game data API: `2999`). If an app port is already in use, its server cannot start.
+
+### Configuring match-history ranks
+
+1. Sign in to the [Riot Developer Portal](https://developer.riotgames.com/) with your Riot account and obtain a development API key from the dashboard. For regular personal use, review Riot's product-registration and approval requirements there. Development keys can expire; renew the key in the portal if LoLMonitor reports it as invalid.
+2. In the HUD, open **History** → **Player ranks · Riot setup**. Select the account's platform region (for example **EUW1**), paste the key into the masked field, then select **Test and save**.
+3. To fill in imported matches, select **Fill older matches · current rank**. Ranks retrieved after a match are marked **current** and may differ from the rank at match time. New matches are captured after they end.
+4. Use **Clear key** to remove the local key. Missing/invalid keys or API limits leave rank fields unavailable without blocking match history.
+
+The key is never returned to the browser or written to logs. When running from source, it is stored in the Git-ignored `riot_api_key.json` file in the project root. In the Windows executable, it is stored under `%LOCALAPPDATA%\LoLMonitor\riot_api_key.json`. Do not share this file.
 
 ### Run from source
 
@@ -200,13 +235,14 @@ For development or to run the project with Python:
 Available modes:
 
 ```powershell
-python main.py hud      # HUD and masteries only
+python main.py hud      # HUD, masteries, and ChampSelectPull
 python main.py mastery  # standalone LoLMastery
+python main.py champselectpull  # standalone ChampSelectPull
 python main.py skin     # League automatic selection only
 python main.py tft      # TFT automatic selection only
 ```
 
-With no argument, the default mode starts the HUD, masteries, League randomizer, and TFT randomizer and opens the global HUD in your default browser. The HUD's **Masteries** tab displays LoLMastery. Its League and TFT switches reflect the states stored in `skin_prefs.json` and `tft_prefs.json`; OFF prevents the randomizers from applying changes. The `mastery` mode and `python lol_mastery.py` open LoLMastery by itself. The global HUD runs at **http://127.0.0.1:5000** and the LoLMastery server at **http://127.0.0.1:5001**. Developers can also run `lol_hud.py` as a standalone League HUD.
+With no argument, the default mode starts the HUD, masteries, League randomizer, and TFT randomizer and opens the global HUD in your default browser. **History**, **Masteries**, and **ChampSelectPull** are available as HUD tabs. `mastery` / `python lol_mastery.py` and `champselectpull` / `python champselect_pull.py` launch their standalone apps. The champion pool is stored in `champselect_pull_prefs.json` and shared by both interfaces. The global HUD runs at **http://127.0.0.1:5000**, LoLMastery at **http://127.0.0.1:5001**, and standalone ChampSelectPull at **http://127.0.0.1:5002**. Developers can also run `lol_hud.py` as a standalone League HUD.
 
 ### Code map
 
@@ -214,7 +250,10 @@ With no argument, the default mode starts the HUD, masteries, League randomizer,
 |---|---|
 | `main.py` | Starts the HUD, masteries, and randomizers, or one individual mode. |
 | `hud_monitor.py` | League/TFT HUD, automation switches, local web routes, and preferences. |
+| `match_history_service.py`, `match_history_view.py` | LCU match collection, local SQLite storage, and history/statistics view. |
 | `lol_mastery.py` | Standalone mastery browser application. |
+| `champselect_pull.py` | ChampSelectPull HUD view and standalone application. |
+| `champselect_pull_service.py` | Shared local ChampSelectPull preferences and favorites. |
 | `mastery_service.py` | Fetches masteries from the Riot Client and loads the shared Data Dragon catalog. |
 | `skin_randomizer.py` | League skin, spell, and icon selection through the LCU. |
 | `tft_randomizer.py` | TFT cosmetic selection through the LCU. |
@@ -224,12 +263,14 @@ With no argument, the default mode starts the HUD, masteries, League randomizer,
 
 ### Local data and privacy
 
-| `champselect_pull.py` | ChampSelectPull HUD view and standalone application. |
-| `champselect_pull_service.py` | Shared local ChampSelectPull preferences and favorites. |
 - The app communicates with the Riot Client through its local API (LCU) on your PC. Some features apply selections to the client, including skins, spells, icons, or cosmetics; they are not read-only.
 - The temporary password in Riot's `lockfile` authenticates local LCU requests. You do not need to copy it into LoLMonitor's configuration. Do not share it or logs that may contain client responses.
 - Data Dragon provides public data and images. The project may need Internet access to retrieve them; Data Dragon requests do not require LCU credentials.
 - Preferences and the ON/OFF automation states are stored separately in `skin_prefs.json` (LoL) and `tft_prefs.json` (TFT) in the application's working directory. Automation defaults to ON for existing preference files. These files are created or updated during use and are **not** included in the release archive. Keep a backup if you want to preserve favorites and preferences.
+- The Windows startup choice is stored for the current user and can be changed from the tray icon menu. Logs remain on the PC, have a size limit, and are available live from that icon.
+- The ChampSelectPull champion pool and positions are stored locally in `champselect_pull_prefs.json` in the working directory. This file is shared by the HUD and standalone app, persists between connections, and is not included in the release archive.
+- Match history stores only new League matches in `%LOCALAPPDATA%\LoLMonitor\match_history.sqlite3`; match and player statistics stay on this device. Available fields vary by mode; LP and mastery changes remain unavailable when they cannot be confirmed. Delete this file to erase the history.
+- When a Riot key is configured, player Riot identifiers are sent to Riot's official API to retrieve current ranked entries. The key stays local in `riot_api_key.json` (Git-ignored when running from source) or `%LOCALAPPDATA%\LoLMonitor\riot_api_key.json` (Windows executable). Ranks retrieved after the match are marked current; new-match snapshots are saved after the game ends.
 - LoLMastery stores up to 50 real mastery gains in `%LOCALAPPDATA%\LoLMonitor\mastery_gain_samples.json` to calibrate a median estimate after three gains. Estimates are marked provisional; they do not change level or tokens and are replaced if the client later provides a real value.
 - Close the app if you no longer want it to query the local client.
 
@@ -237,7 +278,7 @@ With no argument, the default mode starts the HUD, masteries, League randomizer,
 
 | Problem | Try this |
 |---|---|
-| The page will not open | Make sure the console window is still open and check for a port-in-use error. Try `http://127.0.0.1:5000`. |
+| The page will not open | Check that the LoLMonitor icon is present and view logs from its menu. Try `http://127.0.0.1:5000`; a port conflict can prevent the HUD from starting. |
 | No match data | Start a League of Legends game. Live match data is unavailable in the lobby. |
 | Masteries or library unavailable | Make sure the Riot Client is open, signed in, and using the expected account. |
 | Masteries unchanged after a match | The app first uses the post-game mastery result or the actual before/after points delta. If no real value is available, it waits until three real gains have been recorded before showing a provisional estimate; level and tokens are never estimated. |
@@ -251,15 +292,16 @@ Windows releases are built by GitHub Actions from this same repository. After pu
 ```powershell
 git tag v1.0.1                         # global LoLMonitor: HUD + masteries + League + TFT
 git tag LoLMastery-v1.0.0              # standalone mastery app
+git tag ChampSelectPull-v1.0.0         # standalone ChampSelectPull app
 git tag LoLRandomSkin-v1.0.0           # League automatic selection
 git tag TFTRandomSkin-v1.0.0           # TFT automatic selection
-git push origin v1.0.1 LoLMastery-v1.0.0 LoLRandomSkin-v1.0.0 TFTRandomSkin-v1.0.0
+git push origin v1.0.1 LoLMastery-v1.0.0 ChampSelectPull-v1.0.0 LoLRandomSkin-v1.0.0 TFTRandomSkin-v1.0.0
 ```
 
-Archive names are `LoLMonitor-windows-x64.zip`, `LoLMastery-windows-x64.zip`, `LoLRandomSkin-windows-x64.zip`, and `TFTRandomSkin-windows-x64.zip`. Only LoLMonitor is marked as the latest release for the primary download link. Archives do not include local preferences. To run the basic Python syntax checks:
+Archive names are `LoLMonitor-windows-x64.zip`, `LoLMastery-windows-x64.zip`, `ChampSelectPull-windows-x64.zip`, `LoLRandomSkin-windows-x64.zip`, and `TFTRandomSkin-windows-x64.zip`. Only LoLMonitor is marked as the latest release for the primary download link. Archives do not include local preferences. To run the basic Python syntax checks:
 
 ```powershell
-python -m py_compile main.py hud_monitor.py mastery_service.py lol_mastery.py lol_random_skin.py skin_randomizer.py tft_randomizer.py tft_random_skin.py prefs_manager.py
+python -m py_compile main.py hud_monitor.py mastery_service.py match_history_service.py match_history_view.py lol_mastery.py champselect_pull.py champselect_pull_service.py lol_random_skin.py skin_randomizer.py tft_randomizer.py tft_random_skin.py prefs_manager.py
 ```
 
 ### License

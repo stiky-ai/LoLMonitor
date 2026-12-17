@@ -5,6 +5,7 @@ on:
     tags:
       - "v*"
       - "LoLMastery-v*"
+      - "ChampSelectPull-v*"
       - "LoLRandomSkin-v*"
       - "TFTRandomSkin-v*"
 
@@ -41,6 +42,9 @@ jobs:
           } elseif ($tag -match '^LoLMastery-v(?<version>.+)$') {
             $product = "LoLMastery"
             $entryPoint = "lol_mastery.py"
+          } elseif ($tag -match '^ChampSelectPull-v(?<version>.+)$') {
+            $product = "ChampSelectPull"
+            $entryPoint = "champselect_pull.py"
           } elseif ($tag -match '^LoLRandomSkin-v(?<version>.+)$') {
             $product = "LoLRandomSkin"
             $entryPoint = "lol_random_skin.py"
@@ -54,7 +58,26 @@ jobs:
           $outputDir = "dist\$product"
           $buildDir = "build\pyinstaller\$product"
           New-Item -ItemType Directory -Force -Path $outputDir, $buildDir | Out-Null
-          python -m PyInstaller --noconfirm --clean --onefile --console --name $product --distpath $outputDir --workpath $buildDir --specpath $buildDir $entryPoint
+          $pyInstallerArgs = @(
+            "--noconfirm",
+            "--clean",
+            "--onefile",
+            "--name", $product,
+            "--distpath", $outputDir,
+            "--workpath", $buildDir,
+            "--specpath", $buildDir
+          )
+          if ($product -eq "LoLMonitor") {
+            $pyInstallerArgs += @("--windowed", "--hidden-import", "pystray._win32")
+          } else {
+            $pyInstallerArgs += "--console"
+          }
+          if ($product -eq "LoLMonitor" -or $product -eq "ChampSelectPull") {
+            $roleIconsPath = (Resolve-Path "assets\role-icons").Path
+            $pyInstallerArgs += @("--add-data", "$roleIconsPath;assets\role-icons")
+          }
+          $pyInstallerArgs += $entryPoint
+          python -m PyInstaller @pyInstallerArgs
           if ($LASTEXITCODE -ne 0) {
             throw "PyInstaller failed for $product."
           }
@@ -75,6 +98,8 @@ jobs:
             )
             if ($product -eq "LoLMastery") {
               $readmeLines += @("", "Ouvrez http://127.0.0.1:5001 dans votre navigateur. Le client Riot doit être ouvert et connecté pour charger les maîtrises.")
+            } elseif ($product -eq "ChampSelectPull") {
+              $readmeLines += @("", "Ouvrez http://127.0.0.1:5002 dans votre navigateur. Le fichier ``champselect_pull_prefs.json`` conserve votre pool localement. Le client Riot doit être ouvert et connecté pour afficher les bans et champions verrouillés.")
             } elseif ($product -eq "LoLRandomSkin") {
               $readmeLines += @("", "La sélection automatique LoL s'exécute pendant la sélection des champions. Les préférences sont conservées dans ``skin_prefs.json`` dans le répertoire de travail de l'application.")
             } elseif ($product -eq "TFTRandomSkin") {

@@ -97,6 +97,52 @@ def _get_lcu_response(endpoint):
     return response, None
 
 
+def get_end_game_stats():
+    response, error = _get_lcu_response("/lol-end-of-game/v1/eog-stats-block")
+    if error:
+        return error
+    if response.status_code in (204, 404):
+        return {"available": False}, 200
+    if response.status_code != 200:
+        return {
+            "error": (
+                "Le client LoL a refusé la lecture des résultats "
+                f"(HTTP {response.status_code})."
+            )
+        }, 502
+
+    try:
+        stats = response.json()
+    except ValueError:
+        return {"error": "Le client LoL a renvoyé des résultats de partie invalides."}, 502
+    if not isinstance(stats, dict):
+        return {"error": "Le format des résultats de partie renvoyés par le client est invalide."}, 502
+    return {"available": True, "stats": stats}, 200
+
+
+def get_ranked_stats():
+    response, error = _get_lcu_response("/lol-ranked/v1/current-ranked-stats")
+    if error:
+        return error
+    if response.status_code in (204, 404):
+        return {"available": False}, 200
+    if response.status_code != 200:
+        return {
+            "error": (
+                "Le client LoL a refusé la lecture du classement "
+                f"(HTTP {response.status_code})."
+            )
+        }, 502
+
+    try:
+        ranked = response.json()
+    except ValueError:
+        return {"error": "Le client LoL a renvoyé un classement invalide."}, 502
+    if not isinstance(ranked, dict):
+        return {"error": "Le format du classement renvoyé par le client est invalide."}, 502
+    return {"available": True, "ranked": ranked}, 200
+
+
 def get_gameflow_phase():
     global _LAST_GAMEFLOW_PHASE, _MATCH_MASTERY_SNAPSHOT
 

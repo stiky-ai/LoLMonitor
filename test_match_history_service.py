@@ -1,0 +1,797 @@
+import os
+import sqlite3
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import match_history_service
+import mastery_service
+
+
+def game_payload():
+    return {
+        "gameId": 987654,
+        "summonerId": 101,
+        "accountId": 202,
+        "summonerName": "LocalSummoner",
+        "gameCreation": 1797385385535,
+        "gameLength": 1200,
+        "gameMode": "CLASSIC",
+        "gameType": "MATCHED_GAME",
+        "queueType": "RANKED_SOLO_5x5",
+        "queueId": 420,
+        "ranked": True,
+        "myTeamStatus": "WIN",
+        "roomPassword": "must-not-be-persisted",
+        "teams": [
+            {
+                "teamId": 100,
+                "isPlayerTeam": True,
+                "isWinningTeam": True,
+                "players": [
+                    {
+                        "summonerId": 101,
+                        "summonerName": "LocalSummoner",
+                        "championId": 67,
+                        "detectedTeamPosition": "BOTTOM",
+                        "profileIconId": 123,
+                        "level": 18,
+                        "items": [3031, 3036, 3006],
+                        "spell1Id": 4,
+                        "spell2Id": 7,
+                        "stats": {
+                            "CHAMPIONS_KILLED": 8,
+                            "NUM_DEATHS": 3,
+                            "ASSISTS": 11,
+                            "TOTAL_DAMAGE_DEALT_TO_CHAMPIONS": 12300,
+                            "GOLD_EARNED": 15000,
+                            "MINIONS_KILLED": 100,
+                            "NEUTRAL_MINIONS_KILLED": 20,
+                            "playerAugment1": "example-augment",
+                        },
+                    },
+                    {
+                        "summonerId": 102,
+                        "summonerName": "EnemyCarry#EUW",
+                        "gameName": "EnemyCarry",
+                        "tagLine": "EUW",
+                        "championId": 22,
+                        "detectedTeamPosition": "BOTTOM",
+                        "items": [3031],
+                        "stats": {
+                            "CHAMPIONS_KILLED": 4,
+                            "NUM_DEATHS": 6,
+                            "ASSISTS": 3,
+                            "TOTAL_DAMAGE_DEALT_TO_CHAMPIONS": 16000,
+                            "GOLD_EARNED": 13000,
+                            "MINIONS_KILLED": 140,
+                            "NEUTRAL_MINIONS_KILLED": 4,
+                        },
+                    },
+                ],
+            },
+            {
+                "teamId": 200,
+                "isPlayerTeam": False,
+                "isWinningTeam": False,
+                "players": [],
+            },
+        ],
+    }
+
+
+class MatchHistoryNormalizationTests(unittest.TestCase):
+    def test_extracts_player_stats_mode_rank_mastery_and_retains_advanced_fields(self):
+        rank_before = {
+            "queueMap": {
+                "RANKED_SOLO_5X5": {
+                    "tier": "SILVER",
+                    "division": "III",
+                    "leaguePoints": 45,
+                }
+            }
+        }
+        rank_after = {
+            "queueMap": {
+                "RANKED_SOLO_5X5": {
+                    "tier": "SILVER",
+                    "division": "III",
+                    "leaguePoints": 62,
+                }
+            }
+        }
+        mastery_update = {
+            "available": True,
+            "gameId": 987654,
+            "championId": 67,
+            "championPointsGained": 230,
+        }
+
+        match = match_history_service.normalize_end_game_stats(
+            game_payload(),
+            captured_at="2026-12-16T00:00:00+00:00",
+            rank_before=rank_before,
+            rank_after=rank_after,
+            mastery_update=mastery_update,
+        )
+
+        self.assertEqual(match["account_key"], "101")
+        self.assertEqual(match["account_name"], "LocalSummoner")
+        self.assertEqual(match["mode_key"], "ranked_solo")
+        self.assertEqual(match["result"], "WIN")
+        self.assertEqual(match["local_role"], "BOTTOM")
+        self.assertEqual(match["local_kills"], 8)
+        self.assertEqual(match["lp_delta"], 17)
+        self.assertEqual(match["mastery_points_gained"], 230)
+        self.assertEqual(match["players"][0]["total_damage"], 12300)
+        self.assertEqual(match["players"][0]["damage_per_minute"], 615)
+        self.assertEqual(match["players"][0]["gold_per_minute"], 750)
+        self.assertEqual(match["players"][0]["cs"], 120)
+        self.assertEqual(match["players"][0]["stats"]["playerAugment1"], "example-augment")
+        self.assertEqual(match["players"][1]["riot_id"], "EnemyCarry#EUW")
+        self.assertNotIn("roomPassword", match["match"])
+
+    def test_does_not_infer_lp_across_rank_division_changes_or_estimated_mastery(self):
+        payload = game_payload()
+        rank_before = {
+            "queueMap": {
+                "RANKED_SOLO_5X5": {
+                    "tier": "SILVER",
+                    "division": "I",
+                    "leaguePoints": 92,
+                }
+            }
+        }
+        rank_after = {
+            "queueMap": {
+                "RANKED_SOLO_5X5": {
+                    "tier": "GOLD",
+                    "division": "IV",
+                    "leaguePoints": 10,
+                }
+            }
+        }
+
+        match = match_history_service.normalize_end_game_stats(
+            payload,
+            rank_before=rank_before,
+            rank_after=rank_after,
+            mastery_update={
+                "available": True,
+                "isEstimated": True,
+                "gameId": 987654,
+                "championId": 67,
+                "championPointsGained": 230,
+            },
+        )
+
+        self.assertIsNone(match["lp_delta"])
+        self.assertIsNone(match["mastery_points_gained"])
+
+    def test_missing_optional_stats_are_kept_as_unavailable(self):
+        payload = {
+            "gameId": 7,
+            "summonerId": 1,
+            "gameMode": "ARAM",
+            "teams": [
+                {
+                    "teamId": 100,
+                    "isPlayerTeam": True,
+                    "isWinningTeam": False,
+                    "players": [
+                        {
+                            "summonerId": 1,
+                            "championId": 22,
+                            "detectedTeamPosition": "BOTTOM",
+                            "stats": {},
+                        }
+                    ],
+                }
+            ],
+        }
+
+        match = match_history_service.normalize_end_game_stats(payload)
+
+        self.assertEqual(match["mode_key"], "aram")
+        self.assertEqual(match["result"], "LOSS")
+        self.assertIsNone(match["game_length_seconds"])
+        self.assertIsNone(match["players"][0]["total_damage"])
+        self.assertIsNone(match["players"][0]["damage_per_minute"])
+        self.assertIsNone(match["players"][0]["cs"])
+
+    def test_common_league_queue_ids_are_tagged_by_mode(self):
+        expected_modes = {
+            400: "normal_draft",
+            420: "ranked_solo",
+            430: "normal_blind",
+            440: "ranked_flex",
+            450: "aram",
+            490: "quickplay",
+            1700: "arena",
+            2400: "aram_chaos",
+            3140: "practice_tool",
+        }
+        for queue_id, expected_mode in expected_modes.items():
+            with self.subTest(queue_id=queue_id):
+                mode_key, _, _, _ = match_history_service._classify_mode({
+                    "queueId": queue_id,
+                    "gameMode": "CLASSIC",
+                })
+                self.assertEqual(mode_key, expected_mode)
+
+    def test_game_id_and_account_are_required(self):
+        with self.assertRaises(ValueError):
+            match_history_service.normalize_end_game_stats({"summonerId": 123})
+        with self.assertRaises(ValueError):
+            match_history_service.normalize_end_game_stats({"gameId": 123})
+
+    def test_normalizes_lcu_match_history_for_exact_connected_account(self):
+        account = {
+            "summonerId": 101,
+            "puuid": "local-puuid",
+            "gameName": "LocalSummoner",
+            "tagLine": "EUW",
+        }
+        record = {
+            "gameId": 987654,
+            "gameCreation": 1797385385535,
+            "gameDuration": 1200,
+            "gameMode": "CLASSIC",
+            "gameType": "MATCHED_GAME",
+            "queueId": 420,
+            "teams": [
+                {"teamId": 100, "win": "Win"},
+                {"teamId": 200, "win": "Fail"},
+            ],
+            "participantIdentities": [
+                {
+                    "participantId": 1,
+                    "player": {
+                        "summonerId": 101,
+                        "puuid": "local-puuid",
+                        "summonerName": "LocalSummoner",
+                        "gameName": "LocalSummoner",
+                        "tagLine": "EUW",
+                    },
+                },
+                {
+                    "participantId": 2,
+                    "player": {
+                        "summonerId": 102,
+                        "summonerName": "Opponent",
+                    },
+                },
+            ],
+            "participants": [
+                {
+                    "participantId": 1,
+                    "teamId": 100,
+                    "championId": 67,
+                    "spell1Id": 4,
+                    "spell2Id": 7,
+                    "timeline": {"lane": "BOTTOM"},
+                    "stats": {
+                        "champLevel": 18,
+                        "kills": 8,
+                        "deaths": 3,
+                        "assists": 11,
+                        "totalDamageDealtToChampions": 12300,
+                        "goldEarned": 15000,
+                        "totalMinionsKilled": 100,
+                        "neutralMinionsKilled": 20,
+                        "item0": 3031,
+                        "item1": 3036,
+                        "item2": 0,
+                        "playerAugment1": "example-augment",
+                    },
+                },
+                {
+                    "participantId": 2,
+                    "teamId": 200,
+                    "championId": 22,
+                    "stats": {"kills": 4, "deaths": 6, "assists": 3},
+                },
+            ],
+        }
+
+        match = match_history_service.normalize_lcu_history_match(record, account)
+
+        self.assertEqual(match["account_key"], "101")
+        self.assertEqual(match["source_key"], "lcu_history")
+        self.assertTrue(match["is_imported"])
+        self.assertEqual(match["result"], "WIN")
+        self.assertEqual(match["mode_key"], "ranked_solo")
+        self.assertEqual(match["local_champion_id"], 67)
+        self.assertEqual(match["local_role"], "BOTTOM")
+        self.assertEqual(match["local_total_damage"], 12300)
+        self.assertEqual(match["local_gold_earned"], 15000)
+        self.assertEqual(match["local_cs"], 120)
+        self.assertEqual(match["players"][0]["items"], [3031, 3036])
+        self.assertEqual(match["players"][0]["riot_id"], "LocalSummoner#EUW")
+        self.assertTrue(match["players"][0]["raw"]["is_local"])
+        self.assertIn("playerAugment1", match["players"][0]["stats"])
+
+    def test_lcu_match_history_requires_exact_account_match(self):
+        record = {
+            "gameId": 5,
+            "gameCreation": 1797385385535,
+            "participants": [{"participantId": 1, "teamId": 100}],
+            "participantIdentities": [
+                {"participantId": 1, "player": {"summonerId": 999}}
+            ],
+        }
+        with self.assertRaisesRegex(ValueError, "ne contient pas le compte"):
+            match_history_service.normalize_lcu_history_match(
+                record,
+                {"summonerId": 101},
+            )
+
+
+class MatchHistoryStorageTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.db_path = os.path.join(self.temp_dir.name, "history.sqlite3")
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def test_existing_database_migration_adds_rank_snapshot_and_puuid_fields(self):
+        connection = sqlite3.connect(self.db_path)
+        connection.execute(
+            """
+            CREATE TABLE history_players (
+                id INTEGER PRIMARY KEY,
+                match_id INTEGER NOT NULL,
+                player_index INTEGER NOT NULL,
+                team_id TEXT,
+                summoner_id TEXT,
+                summoner_name TEXT,
+                riot_id TEXT,
+                champion_id INTEGER,
+                champion_name TEXT,
+                role TEXT,
+                profile_icon_id INTEGER,
+                level INTEGER,
+                kills INTEGER,
+                deaths INTEGER,
+                assists INTEGER,
+                total_damage INTEGER,
+                damage_per_minute REAL,
+                gold_earned INTEGER,
+                gold_per_minute REAL,
+                cs INTEGER,
+                minions_killed INTEGER,
+                neutral_minions_killed INTEGER,
+                items_json TEXT NOT NULL,
+                spells_json TEXT NOT NULL,
+                stats_json TEXT NOT NULL,
+                player_json TEXT NOT NULL,
+                UNIQUE(match_id, player_index)
+            )
+            """
+        )
+        connection.commit()
+        connection.close()
+
+        match_history_service.initialize_history_database(self.db_path)
+
+        connection = sqlite3.connect(self.db_path)
+        columns = {
+            row[1]
+            for row in connection.execute("PRAGMA table_info(history_players)")
+        }
+        version = connection.execute("PRAGMA user_version").fetchone()[0]
+        connection.close()
+        self.assertTrue({
+            "rank_entries_json",
+            "rank_source",
+            "rank_captured_at",
+            "puuid",
+        }.issubset(columns))
+        self.assertEqual(version, 4)
+
+    def test_rank_backfill_recovers_puuid_from_existing_player_payload(self):
+        match_history_service.save_end_game_stats(
+            game_payload(),
+            db_path=self.db_path,
+        )
+        connection = sqlite3.connect(self.db_path)
+        try:
+            connection.execute(
+                """
+                UPDATE history_players
+                SET player_json = ?
+                WHERE player_index = 0
+                """,
+                ('{"identity":{"puuid":"legacy-player-puuid"}}',),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
+        players = match_history_service.get_players_missing_rank_snapshots(
+            "101",
+            db_path=self.db_path,
+        )
+
+        self.assertEqual(players[0]["puuid"], "legacy-player-puuid")
+
+    def test_saves_once_and_returns_all_players_without_sensitive_room_password(self):
+        payload = game_payload()
+        first_save = match_history_service.save_end_game_stats(
+            payload,
+            captured_at="2026-12-16T00:00:00+00:00",
+            db_path=self.db_path,
+        )
+        duplicate_save = match_history_service.save_end_game_stats(
+            payload,
+            captured_at="2026-12-16T00:00:01+00:00",
+            db_path=self.db_path,
+        )
+        history = match_history_service.list_history_games(
+            account_key="101",
+            db_path=self.db_path,
+        )
+
+        self.assertTrue(first_save)
+        self.assertFalse(duplicate_save)
+        self.assertEqual(history["total"], 1)
+        self.assertEqual(len(history["games"][0]["players"]), 2)
+        self.assertNotIn("roomPassword", history["games"][0]["raw"])
+        self.assertIn("playerAugment1", history["games"][0]["players"][0]["stats"])
+
+    def test_player_ranks_follow_queue_and_team_and_match_averages_ignore_unknowns(self):
+        payload = game_payload()
+        opponent = payload["teams"][0]["players"].pop()
+        payload["teams"][1]["players"].append(opponent)
+        match_history_service.save_end_game_stats(payload, db_path=self.db_path)
+        players = match_history_service.get_match_players_for_rank_capture(
+            "101",
+            "987654",
+            db_path=self.db_path,
+        )
+        solo_and_flex = [
+            {
+                "queueType": "RANKED_SOLO_5x5",
+                "queueLabel": "Solo/Duo",
+                "tier": "GOLD",
+                "division": "II",
+                "leaguePoints": 50,
+            },
+            {
+                "queueType": "RANKED_FLEX_SR",
+                "queueLabel": "Flex",
+                "tier": "PLATINUM",
+                "division": "IV",
+                "leaguePoints": 10,
+            },
+        ]
+        opponent_ranks = [
+            {
+                "queueType": "RANKED_SOLO_5x5",
+                "queueLabel": "Solo/Duo",
+                "tier": "SILVER",
+                "division": "I",
+                "leaguePoints": 90,
+            },
+            {
+                "queueType": "RANKED_FLEX_SR",
+                "queueLabel": "Flex",
+                "tier": "DIAMOND",
+                "division": "IV",
+                "leaguePoints": 20,
+            },
+        ]
+        match_history_service.save_player_rank_snapshot(
+            players[0]["id"],
+            solo_and_flex,
+            "current",
+            db_path=self.db_path,
+        )
+        match_history_service.save_player_rank_snapshot(
+            players[1]["id"],
+            opponent_ranks,
+            "current",
+            db_path=self.db_path,
+        )
+
+        game = match_history_service.list_history_games(
+            account_key="101",
+            db_path=self.db_path,
+        )["games"][0]
+
+        self.assertEqual(game["players"][0]["display_rank"]["tier"], "GOLD")
+        self.assertEqual(game["players"][0]["display_rank"]["division"], "II")
+        self.assertEqual(game["players"][1]["display_rank"]["tier"], "SILVER")
+        self.assertEqual(game["team_rank_averages"]["100"]["tier"], "GOLD")
+        self.assertEqual(game["team_rank_averages"]["200"]["tier"], "SILVER")
+        self.assertEqual(game["rank_average"]["tier"], "GOLD")
+        self.assertEqual(game["players"][0]["rank_source"], "current")
+
+        self.assertEqual(
+            match_history_service._selected_player_rank(game["players"][0], "ranked_flex")["tier"],
+            "PLATINUM",
+        )
+        self.assertEqual(
+            match_history_service._selected_player_rank(game["players"][0], "aram")["tier"],
+            "PLATINUM",
+        )
+        self.assertEqual(
+            match_history_service._average_player_rank(
+                [game["players"][0], {"rank_entries": [], "rank_source": None}],
+                "ranked_solo",
+            )["tier"],
+            "GOLD",
+        )
+
+    def test_end_match_rank_replaces_current_rank_but_not_the_reverse(self):
+        match_history_service.save_end_game_stats(game_payload(), db_path=self.db_path)
+        player = match_history_service.get_match_players_for_rank_capture(
+            "101",
+            "987654",
+            db_path=self.db_path,
+        )[0]
+        current_rank = [{
+            "queueType": "RANKED_SOLO_5x5",
+            "queueLabel": "Solo/Duo",
+            "tier": "SILVER",
+            "division": "IV",
+            "leaguePoints": 0,
+        }]
+        end_match_rank = [{
+            "queueType": "RANKED_SOLO_5x5",
+            "queueLabel": "Solo/Duo",
+            "tier": "GOLD",
+            "division": "IV",
+            "leaguePoints": 0,
+        }]
+
+        self.assertTrue(match_history_service.save_player_rank_snapshot(
+            player["id"], current_rank, "current", db_path=self.db_path
+        ))
+        self.assertTrue(match_history_service.save_player_rank_snapshot(
+            player["id"], end_match_rank, "match_end", db_path=self.db_path
+        ))
+        self.assertFalse(match_history_service.save_player_rank_snapshot(
+            player["id"], current_rank, "current", db_path=self.db_path
+        ))
+        stored = match_history_service.list_history_games(
+            account_key="101",
+            db_path=self.db_path,
+        )["games"][0]["players"][0]
+        self.assertEqual(stored["rank_source"], "match_end")
+        self.assertEqual(stored["rank_entries"][0]["tier"], "GOLD")
+
+    def test_statistics_aggregate_match_count_win_rate_and_modes(self):
+        win = game_payload()
+        loss = game_payload()
+        loss["gameId"] = 987655
+        loss["myTeamStatus"] = "LOSS"
+        match_history_service.save_end_game_stats(win, db_path=self.db_path)
+        match_history_service.save_end_game_stats(loss, db_path=self.db_path)
+
+        stats = match_history_service.get_history_stats(
+            account_key="101",
+            db_path=self.db_path,
+        )
+
+        self.assertEqual(stats["games"], 2)
+        self.assertEqual(stats["wins"], 1)
+        self.assertEqual(stats["losses"], 1)
+        self.assertEqual(stats["winRate"], 50.0)
+        self.assertEqual(stats["topChampions"][0], {
+            "championId": 67,
+            "championName": None,
+            "games": 2,
+            "wins": 1,
+            "losses": 1,
+            "winRate": 50.0,
+        })
+        self.assertEqual(stats["modes"][0]["mode"], "Classé · Solo/Duo")
+
+    def test_import_is_idempotent_marks_provenance_and_lcu_enriches_exact_match(self):
+        record = {
+            "match_id": "EUW1_987654",
+            "played_at": "1797385385535",
+            "game_length_seconds": 1200,
+            "queue_id": 420,
+            "result": "WIN",
+            "local_player_index": 0,
+            "players": [
+                {
+                    "team_id": 100,
+                    "summoner_id": 101,
+                    "riot_id": "LocalSummoner#EUW",
+                    "champion_id": 67,
+                    "champion_name": "Caitlyn",
+                    "role": "BOTTOM",
+                    "kills": 8,
+                    "deaths": 3,
+                    "assists": 11,
+                    "total_damage": 9000,
+                    "gold_earned": 15000,
+                    "cs": 120,
+                    "items": [3031, 3036],
+                    "is_local": True,
+                },
+                {
+                    "team_id": 200,
+                    "summoner_id": 102,
+                    "riot_id": "EnemyCarry#EUW",
+                    "champion_id": 22,
+                    "champion_name": "Jinx",
+                    "role": "BOTTOM",
+                    "kills": 4,
+                    "deaths": 6,
+                    "assists": 3,
+                    "total_damage": 16000,
+                    "gold_earned": 13000,
+                    "cs": 140,
+                    "items": [3031],
+                },
+            ],
+        }
+        account_key = "101"
+        first = match_history_service.import_history_matches(
+            [record],
+            account_key=account_key,
+            account_name="LocalSummoner#EUW",
+            db_path=self.db_path,
+        )
+        repeated = match_history_service.import_history_matches(
+            [record],
+            account_key=account_key,
+            account_name="LocalSummoner#EUW",
+            db_path=self.db_path,
+        )
+        history = match_history_service.list_history_games(
+            account_key=account_key,
+            db_path=self.db_path,
+        )
+
+        self.assertEqual(first, {"inserted": 1, "enriched": 0, "unchanged": 0})
+        self.assertEqual(repeated, {"inserted": 0, "enriched": 0, "unchanged": 1})
+        self.assertEqual(history["total"], 1)
+        imported = history["games"][0]
+        self.assertTrue(imported["is_imported"])
+        self.assertEqual(imported["source_key"], "opgg")
+        self.assertEqual(imported["mode_key"], "ranked_solo")
+        self.assertEqual(imported["local_champion_name"], "Caitlyn")
+        self.assertEqual(imported["local_total_damage"], 9000)
+        self.assertEqual(len(imported["players"]), 2)
+
+        lcu_payload = game_payload()
+        lcu_payload["gameId"] = "EUW1_987654"
+        self.assertFalse(
+            match_history_service.save_end_game_stats(
+                lcu_payload,
+                db_path=self.db_path,
+            )
+        )
+        enriched = match_history_service.list_history_games(
+            account_key=account_key,
+            db_path=self.db_path,
+        )["games"][0]
+        self.assertTrue(enriched["is_imported"])
+        self.assertEqual(enriched["source_key"], "lcu+opgg")
+        self.assertEqual(enriched["local_total_damage"], 12300)
+        self.assertEqual(enriched["players"][0]["total_damage"], 12300)
+
+    def test_import_rejects_missing_or_invalid_start_time(self):
+        for played_at in (None, "not-a-date"):
+            record = {
+                "match_id": "EUW1_invalid",
+                "played_at": played_at,
+                "players": [],
+            }
+            with self.subTest(played_at=played_at):
+                with self.assertRaises(ValueError):
+                    match_history_service.normalize_imported_match(
+                        record,
+                        account_key="opgg:euw:player",
+                    )
+
+    def test_imports_lcu_match_history_with_client_provenance(self):
+        account = {"summonerId": 101, "gameName": "Local", "tagLine": "EUW"}
+        record = {
+            "gameId": 987654,
+            "gameCreation": 1797385385535,
+            "gameDuration": 1200,
+            "queueId": 2400,
+            "gameMode": "KIWI",
+            "teams": [{"teamId": 100, "win": "Fail"}],
+            "participantIdentities": [
+                {"participantId": 1, "player": {"summonerId": 101}}
+            ],
+            "participants": [
+                {
+                    "participantId": 1,
+                    "teamId": 100,
+                    "championId": 67,
+                    "stats": {"kills": 1, "deaths": 2, "assists": 3},
+                }
+            ],
+        }
+
+        first = match_history_service.import_lcu_match_history(
+            [record],
+            account,
+            db_path=self.db_path,
+        )
+        repeated = match_history_service.import_lcu_match_history(
+            [record],
+            account,
+            db_path=self.db_path,
+        )
+        history = match_history_service.list_history_games(
+            account_key="101",
+            db_path=self.db_path,
+        )
+
+        self.assertEqual(first, {"inserted": 1, "enriched": 0, "unchanged": 0})
+        self.assertEqual(repeated, {"inserted": 0, "enriched": 0, "unchanged": 1})
+        self.assertEqual(history["total"], 1)
+        imported = history["games"][0]
+        self.assertTrue(imported["is_imported"])
+        self.assertEqual(imported["source_key"], "lcu_history")
+        self.assertEqual(imported["mode_key"], "aram_chaos")
+        self.assertEqual(len(imported["players"]), 1)
+
+
+class PostGameEndpointTests(unittest.TestCase):
+    class FakeResponse:
+        def __init__(self, status_code, payload):
+            self.status_code = status_code
+            self.payload = payload
+
+        def json(self):
+            return self.payload
+
+    def test_end_game_stats_returns_the_local_payload_without_logging_it(self):
+        payload = {"gameId": 15, "teams": [{"players": []}]}
+        with patch.object(
+            mastery_service,
+            "_get_lcu_response",
+            return_value=(self.FakeResponse(200, payload), None),
+        ) as get_lcu_response:
+            result, status = mastery_service.get_end_game_stats()
+
+        get_lcu_response.assert_called_once_with("/lol-end-of-game/v1/eog-stats-block")
+        self.assertEqual(status, 200)
+        self.assertEqual(result, {"available": True, "stats": payload})
+
+    def test_end_game_stats_marks_missing_post_game_results_unavailable(self):
+        with patch.object(
+            mastery_service,
+            "_get_lcu_response",
+            return_value=(self.FakeResponse(404, {}), None),
+        ):
+            result, status = mastery_service.get_end_game_stats()
+
+        self.assertEqual(status, 200)
+        self.assertEqual(result, {"available": False})
+
+    def test_ranked_endpoint_returns_rank_snapshot(self):
+        payload = {
+            "queueMap": {
+                "RANKED_SOLO_5x5": {
+                    "tier": "GOLD",
+                    "division": "II",
+                    "leaguePoints": 32,
+                }
+            }
+        }
+        with patch.object(
+            mastery_service,
+            "_get_lcu_response",
+            return_value=(self.FakeResponse(200, payload), None),
+        ) as get_lcu_response:
+            result, status = mastery_service.get_ranked_stats()
+
+        get_lcu_response.assert_called_once_with("/lol-ranked/v1/current-ranked-stats")
+        self.assertEqual(status, 200)
+        self.assertEqual(result, {"available": True, "ranked": payload})
+
+
+if __name__ == "__main__":
+    unittest.main()
