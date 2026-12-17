@@ -60,6 +60,72 @@ class MatchHistoryRouteTests(unittest.TestCase):
         hud_monitor._HISTORY_AUGMENT_CATALOG = self.original_augment_catalog
         self.temp_dir.cleanup()
 
+    def _monitoring_players(self, team_roles):
+        players = []
+        for team, roles in team_roles.items():
+            for index, role in enumerate(roles):
+                players.append({
+                    "summonerName": f"{team}-{role}-{index}",
+                    "team": team,
+                    "position": role,
+                    "championName": "Caitlyn" if index == 0 else "UnknownChampion",
+                    "items": [],
+                    "summonerSpells": {},
+                })
+        return players
+
+    def _get_monitoring_data(self, players):
+        payload = {
+            "activePlayer": {
+                "summonerName": "ORDER-UTILITY-0",
+                "currentGold": 400,
+            },
+            "allPlayers": players,
+        }
+        response = FakeDataDragonResponse(payload)
+        with patch.object(hud_monitor, "MASTERY_CHAMP_IMAGES", {67: "Caitlyn.png"}):
+            with patch.object(hud_monitor, "MASTERY_CHAMP_NAMES", {67: "Caitlyn"}):
+                with patch.object(hud_monitor, "MASTERY_DD_VERSION", "test-version"):
+                    with patch.object(hud_monitor.requests, "get", return_value=response):
+                        return hud_monitor.get_game_data()
+
+    def test_monitoring_orders_complete_teams_and_resolves_champion_icons(self):
+        roles = ["UTILITY", "TOP", "BOTTOM", "MIDDLE", "JUNGLE"]
+        players = self._monitoring_players({
+            "ORDER": roles,
+            "CHAOS": roles,
+        })
+
+        payload = self._get_monitoring_data(players)
+
+        expected = ["top", "jungle", "mid", "adc", "support"]
+        self.assertEqual([player["role"] for player in payload["blue"]], expected)
+        self.assertEqual([player["role"] for player in payload["red"]], expected)
+        self.assertEqual(
+            next(player for player in payload["blue"] if player["name"] == "ORDER-UTILITY-0")["champion_icon"],
+            "https://ddragon.leagueoflegends.com/cdn/test-version/img/champion/Caitlyn.png",
+        )
+        self.assertIsNone(payload["blue"][0]["champion_icon"])
+
+    def test_monitoring_preserves_both_team_orders_when_a_role_is_missing(self):
+        blue_roles = ["UTILITY", "TOP", "TOP", "MIDDLE", "JUNGLE"]
+        red_roles = ["UTILITY", "TOP", "BOTTOM", "MIDDLE", "JUNGLE"]
+        players = self._monitoring_players({
+            "ORDER": blue_roles,
+            "CHAOS": red_roles,
+        })
+
+        payload = self._get_monitoring_data(players)
+
+        self.assertEqual(
+            [player["name"] for player in payload["blue"]],
+            [f"ORDER-{role}-{index}" for index, role in enumerate(blue_roles)],
+        )
+        self.assertEqual(
+            [player["name"] for player in payload["red"]],
+            [f"CHAOS-{role}-{index}" for index, role in enumerate(red_roles)],
+        )
+
     def test_history_api_returns_games_players_and_aggregates(self):
         games_response = self.client.get("/history/api/games?account=101")
         stats_response = self.client.get("/history/api/stats?account=101")

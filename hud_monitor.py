@@ -128,6 +128,12 @@ h1 {margin:10px 0;font-size:2.4rem;}
 .container {display:flex;justify-content:space-between;padding:0 20px;gap:30px;width:100%;box-sizing:border-box;}
 .team {width:48%;background:#0f172a;padding:18px;border-radius:14px;box-shadow:0 4px 15px rgba(0,0,0,0.5);}
 .player {background:#1e293b;margin:12px 0;padding:14px;border-radius:10px;}
+#monitoring .player-heading {display:flex;align-items:center;gap:10px;min-width:0;color:#e2e8f0;font-size:1rem;font-weight:750;}
+#monitoring .player-heading > span:last-child {min-width:0;overflow-wrap:anywhere;}
+#monitoring .champion-icon-frame {position:relative;display:block;width:42px;height:42px;flex:0 0 42px;overflow:hidden;border:1px solid rgba(148,163,184,.28);border-radius:11px;background:#0b1422;}
+#monitoring .champion-icon-frame img {display:block;width:100%;height:100%;object-fit:cover;}
+#monitoring .champion-icon-placeholder {display:grid;place-items:center;color:#94a3b8;font-size:.82rem;font-weight:800;}
+#monitoring .champion-icon-placeholder[hidden] {display:none;}
 .gold {color:#facc15;font-weight:bold;font-size:1.15rem;}
 .timer {color:#22c55e;font-weight:bold;}
 .team-header {
@@ -619,13 +625,16 @@ async function updateHUD(){
 
             let html = `<h2 class="team-header ${colorClass} ${alignClass}">${texttotal}</h2>`;
             team.forEach(p => {
+                const championIconHtml = p.champion_icon
+                    ? `<span class="champion-icon-frame"><img src="${p.champion_icon}" alt="" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span class="champion-icon-placeholder" role="img" aria-label="Icône du champion indisponible" hidden>?</span></span>`
+                    : `<span class="champion-icon-frame champion-icon-placeholder" role="img" aria-label="Icône du champion indisponible">?</span>`;
                 let spellsHtml = p.spells.map(sp => {
                     const rem = getRemaining(p.name, sp);
                     return `<div>${sp} <span class="timer">${rem}</span> <button onclick="startTimer('${p.name}','${sp}')">Start</button></div>`;
                 }).join('');
                 html += `
                 <div class="player">
-                    <div>${p.name}</div>
+                    <div class="player-heading">${championIconHtml}<span>${p.name}</span></div>
                     <div class="gold">${p.gold} gold</div>
                     ${spellsHtml}
                 </div>`;
@@ -1390,6 +1399,67 @@ async function toggleTFTFavorite(category, itemId, heart){
 # =========================================================
 # ROUTES
 # =========================================================
+MONITORING_ROLE_ORDER = ("top", "jungle", "mid", "adc", "support")
+
+
+def _normalize_monitoring_role(role):
+    value = "".join(character for character in str(role or "").casefold() if character.isalnum())
+    if "top" in value:
+        return "top"
+    if "jungle" in value:
+        return "jungle"
+    if "middle" in value or value == "mid":
+        return "mid"
+    if "bottom" in value or value in ("bot", "adc"):
+        return "adc"
+    if "utility" in value or "support" in value:
+        return "support"
+    return None
+
+
+def _normalize_champion_lookup_name(value):
+    return "".join(character for character in str(value or "").casefold() if character.isalnum())
+
+
+def _monitoring_champion_icon(player):
+    if not isinstance(player, dict) or not MASTERY_CHAMP_IMAGES:
+        return None
+
+    lookup_names = set()
+    for field in ("championName", "rawChampionName"):
+        value = player.get(field)
+        if not value:
+            continue
+        lookup_names.add(_normalize_champion_lookup_name(value))
+        lookup_names.add(_normalize_champion_lookup_name(str(value).rsplit("_", 1)[-1]))
+
+    for champion_id, image in MASTERY_CHAMP_IMAGES.items():
+        names = {
+            _normalize_champion_lookup_name(os.path.splitext(image)[0]),
+            _normalize_champion_lookup_name(MASTERY_CHAMP_NAMES.get(champion_id)),
+        }
+        if lookup_names.intersection(names):
+            return (
+                f"https://ddragon.leagueoflegends.com/cdn/{MASTERY_DD_VERSION}"
+                f"/img/champion/{image}"
+            )
+    return None
+
+
+def _order_monitoring_teams(blue, red):
+    expected_roles = set(MONITORING_ROLE_ORDER)
+    if any(
+        len(team) != 5
+        or {player["role"] for player in team} != expected_roles
+        for team in (blue, red)
+    ):
+        return
+
+    role_order = {role: index for index, role in enumerate(MONITORING_ROLE_ORDER)}
+    blue.sort(key=lambda player: role_order[player["role"]])
+    red.sort(key=lambda player: role_order[player["role"]])
+
+
 def get_game_data():
     try:
         r = requests.get("https://127.0.0.1:2999/liveclientdata/allgamedata", verify=False, timeout=3)
@@ -1411,13 +1481,21 @@ def get_game_data():
                 if k in ss:
                     spells.append(ss[k].get("displayName", "?"))
 
-            player = {"name": name, "gold": int(gold), "spells": spells}
+            role = _normalize_monitoring_role(p.get("position") or p.get("role"))
+            player = {
+                "name": name,
+                "gold": int(gold),
+                "spells": spells,
+                "role": role,
+                "champion_icon": _monitoring_champion_icon(p),
+            }
 
             if p["team"] == "ORDER":
                 blue.append(player); bt += gold
             else:
                 red.append(player); rt += gold
 
+        _order_monitoring_teams(blue, red)
         return {
             "blue": blue, "red": red,
             "blue_total": int(bt), "red_total": int(rt),
