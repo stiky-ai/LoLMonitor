@@ -127,6 +127,7 @@ jobs:
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ github.event.inputs.release_tag || github.ref_name }}
           name: ${{ steps.package.outputs.release_name }}
           files: dist/${{ steps.package.outputs.asset_name }}
           generate_release_notes: true
