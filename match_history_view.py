@@ -646,7 +646,7 @@ HISTORY_HTML = r"""
                 return lines.join("\n");
             }
 
-            function rankNode(rank, className = "", title = "", source = null) {
+            function rankNode(rank, className = "", title = "", source = null, showMixed = true) {
                 if (!rank) return null;
                 const badge = element("span", `mh-rank-badge ${className}`.trim());
                 const label = rankBadgeLabel(rank);
@@ -664,7 +664,7 @@ HISTORY_HTML = r"""
                 emblemFrame.append(emblem);
                 badge.append(emblemFrame, text);
                 const rankSource = source || rank.source;
-                if (rankSource === "mixed") {
+                if (rankSource === "mixed" && showMixed) {
                     badge.append(element("span", "mh-rank-provenance", "mixte"));
                 }
                 const provenance = rankProvenanceDescription(rankSource);
@@ -988,7 +988,8 @@ HISTORY_HTML = r"""
                     matchAverage,
                     "mh-rank-average",
                     matchAverage ? `Rang moyen de la partie · ${rankLabel(matchAverage)}` : "Rang moyen indisponible",
-                    matchAverage && matchAverage.source
+                    matchAverage && matchAverage.source,
+                    false
                 );
                 if (averageBadge) durationRank.append(averageBadge);
                 durationRank.append(element("span", "mh-duration", formatDuration(game.game_length_seconds)));
