@@ -24,9 +24,11 @@ from lol_mastery import (
 )
 from champselect_pull import champselect_pull_bp
 from champselect_pull_service import add_pull_favorite_flags
+from mastery_service import get_lcu_current_summoner, get_lcu_match_history_page
 from match_history_service import (
     get_collector_status,
     get_history_stats,
+    import_lcu_match_history,
     list_history_accounts,
     list_history_games,
     start_history_collector,
@@ -1339,6 +1341,47 @@ def history_stats():
 @app.route("/history/api/status")
 def history_status():
     response = jsonify(get_collector_status())
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+@app.route("/history/api/import-lcu", methods=["POST"])
+def history_import_lcu():
+    summoner_payload, status = get_lcu_current_summoner()
+    if status != 200:
+        return jsonify(summoner_payload), status
+
+    account = summoner_payload["account"]
+    page_size = 20
+    records = []
+    start = 0
+    total_count = None
+    while total_count is None or start < total_count:
+        page, status = get_lcu_match_history_page(
+            account["puuid"],
+            start,
+            start + page_size,
+        )
+        if status != 200:
+            return jsonify(page), status
+
+        games = page["games"]
+        total_count = page["gameCount"]
+        if not games:
+            break
+        records.extend(games)
+        start += len(games)
+        if total_count is None and len(games) < page_size:
+            break
+
+    try:
+        imported = import_lcu_match_history(records, account)
+    except (OSError, sqlite3.Error, ValueError, TypeError) as error:
+        return jsonify({"error": f"Impossible d’importer l’historique du client LoL : {error}"}), 500
+    response = jsonify({
+        "account_key": str(account["summonerId"]),
+        "fetched": len(records),
+        **imported,
+    })
     response.headers["Cache-Control"] = "no-store"
     return response
 

@@ -29,6 +29,7 @@ HISTORY_HTML = r"""
             margin: 0 auto 16px;
             max-width: 1500px;
         }
+        #match-history-root .mh-header-actions { display: flex; flex-direction: column; gap: 8px; }
         #match-history-root .mh-eyebrow {
             color: #7dd3fc;
             font-size: .72rem;
@@ -414,7 +415,10 @@ HISTORY_HTML = r"""
             <h2>Historique</h2>
             <p class="mh-intro">Tes parties enregistrées automatiquement après leur fin.</p>
         </div>
-        <button id="mh-refresh" type="button">Actualiser</button>
+        <div class="mh-header-actions">
+            <button id="mh-import-lcu" type="button">Importer les parties du client</button>
+            <button id="mh-refresh" type="button">Actualiser</button>
+        </div>
     </header>
     <div class="mh-tabs" role="tablist" aria-label="Vues de l’historique">
         <button id="mh-tab-history" type="button" role="tab" aria-selected="true">Parties</button>
@@ -506,6 +510,7 @@ HISTORY_HTML = r"""
             const statsNode = root.querySelector("#mh-stats-screen");
             const statusNode = root.querySelector("#mh-status");
             const collectorStatusNode = root.querySelector("#mh-collector-status");
+            const importButton = root.querySelector("#mh-import-lcu");
             const rankSettingsStatusNode = root.querySelector("#mh-rank-settings-status");
             const accountSelect = root.querySelector("#mh-account");
             const periodSelect = root.querySelector("#mh-period");
@@ -1370,8 +1375,10 @@ HISTORY_HTML = r"""
                     if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
                     renderListAfterRefresh(data);
                     setStatus("");
+                    return true;
                 } catch (error) {
                     setStatus(`Impossible de charger l’historique : ${error.message}`, true);
+                    return false;
                 }
             }
 
@@ -1459,8 +1466,10 @@ HISTORY_HTML = r"""
                     if (!response.ok) throw new Error(stats.error || `HTTP ${response.status}`);
                     renderStats(stats);
                     setStatus(`${stats.games} partie(s) prises en compte dans cette synthèse.`);
+                    return true;
                 } catch (error) {
                     setStatus(`Impossible de charger les statistiques : ${error.message}`, true);
+                    return false;
                 }
             }
 
@@ -1561,6 +1570,46 @@ HISTORY_HTML = r"""
                 }
             }
 
+            async function importLcuHistory() {
+                importButton.disabled = true;
+                importButton.textContent = "Import en cours…";
+                setStatus("Récupération de l’historique du client LoL…");
+                try {
+                    const response = await fetch("/history/api/import-lcu", {method: "POST"});
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+
+                    const summary = (
+                        `Import terminé : ${data.inserted} ajoutée(s), `
+                        + `${data.enriched} enrichie(s), ${data.unchanged} déjà présente(s) `
+                        + `(${data.fetched} récupérée(s)).`
+                    );
+                    let refreshSucceeded = false;
+                    try {
+                        await loadAccounts();
+                        if ([...accountSelect.options].some(option => option.value === data.account_key)) {
+                            accountSelect.value = data.account_key;
+                        }
+                        refreshSucceeded = activeView === "history"
+                            ? await loadGames()
+                            : await loadStats();
+                    } catch (error) {
+                        setStatus(
+                            `${summary} Impossible de rafraîchir l’affichage : ${error.message}`,
+                            true
+                        );
+                        return;
+                    }
+                    if (refreshSucceeded) setStatus(summary);
+                    else setStatus(`${summary} La vue n’a pas pu être rechargée.`, true);
+                } catch (error) {
+                    setStatus(`Impossible d’importer l’historique du client LoL : ${error.message}`, true);
+                } finally {
+                    importButton.disabled = false;
+                    importButton.textContent = "Importer les parties du client";
+                }
+            }
+
             root.querySelector("#mh-tab-history").addEventListener("click", () => {
                 activeView = "history";
                 root.querySelector("#mh-tab-history").setAttribute("aria-selected", "true");
@@ -1577,6 +1626,7 @@ HISTORY_HTML = r"""
                 statsNode.classList.remove("mh-hidden");
                 loadStats();
             });
+            importButton.addEventListener("click", importLcuHistory);
             root.querySelector("#mh-refresh").addEventListener("click", refresh);
             rankSaveButton.addEventListener("click", async () => {
                 rankSaveButton.disabled = true;

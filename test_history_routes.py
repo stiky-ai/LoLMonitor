@@ -84,9 +84,65 @@ class MatchHistoryRouteTests(unittest.TestCase):
 
         self.assertEqual(panel_response.status_code, 200)
         self.assertIn("match-history-root", panel_response.get_data(as_text=True))
+        self.assertIn('id="mh-import-lcu"', panel_response.get_data(as_text=True))
         self.assertNotIn("__DD_VERSION__", panel_response.get_data(as_text=True))
         self.assertEqual(mastery_response.status_code, 200)
         self.assertEqual(mastery_response.get_json(), {"available": False})
+
+    def test_lcu_history_import_paginates_all_available_matches(self):
+        account = {"summonerId": 202, "puuid": "local-puuid", "gameName": "Local", "tagLine": "EUW"}
+        first_page = [{"gameId": game_id} for game_id in range(20)]
+        last_page = [{"gameId": 20}]
+        page_requests = []
+
+        def get_page(puuid, start, end):
+            page_requests.append((puuid, start, end))
+            if start == 0:
+                return {"games": first_page, "gameCount": 21}, 200
+            return {"games": last_page, "gameCount": 21}, 200
+
+        with patch.object(
+            hud_monitor,
+            "get_lcu_current_summoner",
+            return_value=({"account": account}, 200),
+        ):
+            with patch.object(hud_monitor, "get_lcu_match_history_page", side_effect=get_page):
+                with patch.object(
+                    hud_monitor,
+                    "import_lcu_match_history",
+                    return_value={"inserted": 21, "enriched": 0, "unchanged": 0},
+                ) as importer:
+                    response = self.client.post("/history/api/import-lcu")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.get_json(),
+            {
+                "account_key": "202",
+                "fetched": 21,
+                "inserted": 21,
+                "enriched": 0,
+                "unchanged": 0,
+            },
+        )
+        self.assertEqual(page_requests, [
+            ("local-puuid", 0, 20),
+            ("local-puuid", 20, 40),
+        ])
+        importer.assert_called_once_with(first_page + last_page, account)
+
+    def test_lcu_history_import_returns_client_errors_without_importing(self):
+        with patch.object(
+            hud_monitor,
+            "get_lcu_current_summoner",
+            return_value=({"error": "Client LoL indisponible."}, 503),
+        ):
+            with patch.object(hud_monitor, "import_lcu_match_history") as importer:
+                response = self.client.post("/history/api/import-lcu")
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.get_json(), {"error": "Client LoL indisponible."})
+        importer.assert_not_called()
 
     def test_augment_catalog_returns_named_icons_and_skips_invalid_assets(self):
         catalog_response = FakeDataDragonResponse([

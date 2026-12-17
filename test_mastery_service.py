@@ -87,6 +87,39 @@ class ChampionSelectPoolTests(unittest.TestCase):
         self.assertEqual(error, lcu_error)
 
 
+class LcuHistoryTests(unittest.TestCase):
+    def test_reads_the_connected_summoner_from_the_lcu(self):
+        summoner = {"summonerId": 202, "puuid": "local-puuid"}
+        with patch.object(
+            mastery_service,
+            "_get_lcu_response",
+            return_value=(FakeResponse(200, summoner), None),
+        ) as get_lcu_response:
+            result = mastery_service.get_lcu_current_summoner()
+
+        get_lcu_response.assert_called_once_with("/lol-summoner/v1/current-summoner")
+        self.assertEqual(result, ({"account": summoner}, 200))
+
+    def test_reads_a_paginated_lcu_history_page(self):
+        history = {"games": [{"gameId": 1}], "gameCount": 21}
+        with patch.object(
+            mastery_service,
+            "_get_lcu_response",
+            return_value=(FakeResponse(200, {"games": history}), None),
+        ) as get_lcu_response:
+            result = mastery_service.get_lcu_match_history_page(
+                "player/identifier",
+                0,
+                20,
+            )
+
+        get_lcu_response.assert_called_once_with(
+            "/lol-match-history/v1/products/lol/player%2Fidentifier/matches"
+            "?begIndex=0&endIndex=20"
+        )
+        self.assertEqual(result, ({"games": history["games"], "gameCount": 21}, 200))
+
+
 class PostGameMasteryTests(unittest.TestCase):
     def setUp(self):
         mastery_service._PROVISIONAL_MASTERY_UPDATES.clear()

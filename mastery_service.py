@@ -2,6 +2,7 @@ import base64
 import json
 import os
 from statistics import median
+from urllib.parse import quote
 
 import requests
 
@@ -95,6 +96,63 @@ def _get_lcu_response(endpoint):
         return None, (error, 503)
 
     return response, None
+
+
+def get_lcu_current_summoner():
+    response, error = _get_lcu_response("/lol-summoner/v1/current-summoner")
+    if error:
+        return error
+    if response.status_code != 200:
+        return {
+            "error": (
+                "Le client LoL a refusé la lecture du compte connecté "
+                f"(HTTP {response.status_code})."
+            )
+        }, 502
+
+    try:
+        summoner = response.json()
+    except ValueError:
+        return {"error": "Le client LoL a renvoyé un compte connecté invalide."}, 502
+    if (
+        not isinstance(summoner, dict)
+        or not summoner.get("summonerId")
+        or not summoner.get("puuid")
+    ):
+        return {"error": "Le compte connecté du client LoL est incomplet."}, 502
+    return {"account": summoner}, 200
+
+
+def get_lcu_match_history_page(puuid, start, end):
+    endpoint = (
+        f"/lol-match-history/v1/products/lol/{quote(str(puuid), safe='')}/matches"
+        f"?begIndex={start}&endIndex={end}"
+    )
+    response, error = _get_lcu_response(endpoint)
+    if error:
+        return error
+    if response.status_code != 200:
+        return {
+            "error": (
+                "Le client LoL a refusé la lecture de l’historique "
+                f"(HTTP {response.status_code})."
+            )
+        }, 502
+
+    try:
+        payload = response.json()
+    except ValueError:
+        return {"error": "Le client LoL a renvoyé un historique invalide."}, 502
+    history = payload.get("games") if isinstance(payload, dict) else None
+    if not isinstance(history, dict) or not isinstance(history.get("games"), list):
+        return {"error": "Le format de l’historique renvoyé par le client est invalide."}, 502
+
+    game_count = history.get("gameCount")
+    if game_count is not None and (
+        isinstance(game_count, bool) or not isinstance(game_count, int) or game_count < 0
+    ):
+        return {"error": "Le nombre de parties renvoyé par le client est invalide."}, 502
+    return {"games": history["games"], "gameCount": game_count}, 200
 
 
 def get_end_game_stats():
