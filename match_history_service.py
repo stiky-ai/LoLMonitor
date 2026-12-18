@@ -296,6 +296,8 @@ def _classify_mode(stats):
         return "ranked_other", "Classé", queue_type, queue_id
     if game_mode and game_mode.upper() == "ARAM":
         return "aram", "ARAM", queue_type, queue_id
+    if game_mode and game_mode.upper() == "KIWI":
+        return _QUEUE_LABELS[2400][0], _QUEUE_LABELS[2400][1], queue_type, queue_id
     if game_mode and game_mode.upper() == "CHERRY":
         return "arena", "Arena", queue_type, queue_id
     if game_mode and _key(game_mode) == "practicetool":
@@ -328,12 +330,67 @@ def _team_player_rows(teams):
     return rows
 
 
+def _riot_id(player):
+    value = _text(player.get("riotId") or player.get("riotID"))
+    if value:
+        return value
+    game_name = _text(player.get("gameName"))
+    tag_line = _text(player.get("tagLine"))
+    if game_name and tag_line:
+        return f"{game_name}#{tag_line}"
+    summoner_name = _text(player.get("summonerName"))
+    return summoner_name if summoner_name and "#" in summoner_name else None
+
+
 def _find_local_player(stats, rows):
     identity_fields = (
         ("summonerId", stats.get("summonerId")),
         ("accountId", stats.get("accountId")),
         ("userId", stats.get("userId")),
     )
+    local_player = stats.get("localPlayer")
+    if isinstance(local_player, dict):
+        local_id_fields = (
+            "summonerId",
+            "accountId",
+            "userId",
+            "puuid",
+            "currentAccountId",
+        )
+        for field in local_id_fields:
+            local_id = _identity_value(local_player.get(field))
+            if local_id is None:
+                continue
+            for team, team_id, player in rows:
+                if _identity_value(player.get(field)) == local_id:
+                    return team, team_id, player
+
+        local_riot_id = _riot_id(local_player)
+        if local_riot_id:
+            for team, team_id, player in rows:
+                player_riot_id = _riot_id(player)
+                if player_riot_id and player_riot_id.casefold() == local_riot_id.casefold():
+                    return team, team_id, player
+
+        local_champion_id = _identity_value(local_player.get("championId"))
+        if local_champion_id is not None:
+            candidates = [
+                (team, team_id, player)
+                for team, team_id, player in rows
+                if _identity_value(player.get("championId")) == local_champion_id
+            ]
+            local_team_id = _identity_value(local_player.get("teamId"))
+            if local_team_id is not None:
+                team_candidates = [
+                    candidate
+                    for candidate in candidates
+                    if candidate[1] == local_team_id
+                ]
+                if team_candidates:
+                    candidates = team_candidates
+            if len(candidates) == 1:
+                return candidates[0]
+
     for field, local_id in identity_fields:
         local_id = _identity_value(local_id)
         if local_id is None:
@@ -341,9 +398,15 @@ def _find_local_player(stats, rows):
         for team, team_id, player in rows:
             if _identity_value(player.get(field)) == local_id:
                 return team, team_id, player
-    for team, team_id, player in rows:
-        if team.get("isPlayerTeam") is True:
-            return team, team_id, player
+    player_team_rows = [
+        row
+        for row in rows
+        if row[0].get("isPlayerTeam") is True
+    ]
+    if len(player_team_rows) == 1:
+        return player_team_rows[0]
+    if player_team_rows:
+        return player_team_rows[0][0], player_team_rows[0][1], None
     return None, None, None
 
 
@@ -416,6 +479,7 @@ def _extract_player(stats, team_id, player, index, game_length):
         "damage_per_minute": damage_per_minute,
         "gold_earned": gold,
         "gold_per_minute": gold_per_minute,
+        "is_local": False,
         "cs": total_cs,
         "minions_killed": lane_cs,
         "neutral_minions_killed": jungle_cs,
@@ -521,7 +585,7 @@ def normalize_end_game_stats(
 
     if local_player is None and isinstance(stats.get("localPlayer"), dict):
         local_player = stats["localPlayer"]
-        local_team_id = _identity_value(local_player.get("teamId"))
+        local_team_id = _identity_value(local_player.get("teamId")) or local_team_id
     player_records = [
         _extract_player(stats, team_id, player, index, game_length)
         for index, (_, team_id, player) in enumerate(rows)
@@ -532,8 +596,18 @@ def normalize_end_game_stats(
             for player in player_records
             if local_player is not None
             and (
-                _identity_value(player["summoner_id"])
-                == _identity_value(local_player.get("summonerId"))
+                any(
+                    _identity_value(player["raw"].get(field)) is not None
+                    and _identity_value(player["raw"].get(field))
+                    == _identity_value(local_player.get(field))
+                    for field in (
+                        "summonerId",
+                        "accountId",
+                        "userId",
+                        "puuid",
+                        "currentAccountId",
+                    )
+                )
                 or player["raw"] is local_player
             )
         ),
@@ -541,6 +615,10 @@ def normalize_end_game_stats(
     )
     if local_record is None and local_player is not None:
         local_record = _extract_player(stats, local_team_id, local_player, -1, game_length)
+    for player in player_records:
+        player["is_local"] = player is local_record
+        player["raw"] = dict(player["raw"])
+        player["raw"]["is_local"] = player["is_local"]
     if (
         local_record is not None
         and local_record["puuid"] is None
@@ -580,6 +658,16 @@ def normalize_end_game_stats(
         ):
             mastery_points_gained = _integer(mastery_update.get("championPointsGained"))
 
+    account_xp_gained = (
+        _integer(local_player.get("experienceEarned"))
+        if isinstance(local_player, dict)
+        else None
+    )
+    if account_xp_gained is None and local_record is not None:
+        account_xp_gained = _integer(local_record["raw"].get("experienceEarned"))
+    if account_xp_gained is None:
+        account_xp_gained = _integer(stats.get("experienceEarned"))
+
     return {
         "account_key": account_key,
         "account_name": _text(
@@ -616,7 +704,7 @@ def normalize_end_game_stats(
         "local_cs": local_record["cs"] if local_record else None,
         "lp_delta": lp_delta,
         "mastery_points_gained": mastery_points_gained,
-        "account_xp_gained": _integer(stats.get("experienceEarned")),
+        "account_xp_gained": account_xp_gained,
         "rank_before": rank_before if isinstance(rank_before, dict) else None,
         "rank_after": rank_after if isinstance(rank_after, dict) else None,
         "match": _sanitize_payload(stats),
@@ -708,6 +796,7 @@ def normalize_imported_match(
             index,
             game_length,
         )
+        player["is_local"] = source_player.get("is_local") is True
         player["items"] = (
             list(source_player["items"])
             if isinstance(source_player.get("items"), list)
@@ -724,8 +813,7 @@ def normalize_imported_match(
             if isinstance(source_player.get("raw"), dict)
             else dict(player_payload)
         )
-        if source_player.get("is_local") is True:
-            player_raw["is_local"] = True
+        player_raw["is_local"] = player["is_local"]
         player["raw"] = _sanitize_payload(player_raw)
         players.append(player)
 
@@ -883,9 +971,7 @@ def normalize_lcu_history_match(record, account, captured_at=None):
         stats = stats if isinstance(stats, dict) else {}
         timeline = participant.get("timeline")
         timeline = timeline if isinstance(timeline, dict) else {}
-        game_name = _text(identity.get("gameName"))
-        tag_line = _text(identity.get("tagLine"))
-        riot_id = f"{game_name}#{tag_line}" if game_name and tag_line else None
+        riot_id = _riot_id(identity)
         items = [
             item_id
             for item_id in (_integer(stats.get(f"item{slot}")) for slot in range(7))
@@ -1075,8 +1161,13 @@ def _insert_history_player(connection, match_id, player, player_index=None):
 
 
 def _match_player_identity_matches(existing, incoming):
+    if existing["puuid"] and incoming["puuid"]:
+        if existing["puuid"] == incoming["puuid"]:
+            return True
     if existing["summoner_id"] and incoming["summoner_id"]:
         return existing["summoner_id"] == incoming["summoner_id"]
+    if existing["puuid"] and incoming["puuid"]:
+        return False
     if existing["riot_id"] and incoming["riot_id"]:
         return existing["riot_id"].casefold() == incoming["riot_id"].casefold()
     if existing["summoner_name"] and incoming["summoner_name"]:
@@ -1098,14 +1189,13 @@ def _merge_imported_players(connection, match_id, players, source, prefer_incomi
         default=-1,
     ) + 1
     for player in players:
-        existing = next(
-            (
-                row
-                for row in existing_rows
-                if _match_player_identity_matches(row, player)
-            ),
-            None,
-        )
+        matches = [
+            row for row in existing_rows
+            if _match_player_identity_matches(row, player)
+        ]
+        if len(matches) > 1:
+            continue
+        existing = matches[0] if matches else None
         if existing is None:
             _insert_history_player(connection, match_id, player, next_index)
             existing_rows.append(
@@ -1258,8 +1348,25 @@ def _merge_history_match(connection, existing, match, source, prefer_incoming=Fa
             incoming_raw if isinstance(incoming_raw, dict) else {},
             old_raw,
         )
-        if isinstance(old_raw.get("importedSources"), dict):
-            merged_raw["importedSources"] = old_raw["importedSources"]
+        source_snapshots = (
+            dict(old_raw["importedSources"])
+            if isinstance(old_raw.get("importedSources"), dict)
+            else {}
+        )
+        if not source_snapshots:
+            previous_source = next(
+                (
+                    existing_source
+                    for existing_source in str(existing["source_key"]).split("+")
+                    if existing_source and existing_source != source
+                ),
+                None,
+            )
+            if previous_source:
+                source_snapshots[previous_source] = old_raw
+        if isinstance(incoming_raw, dict):
+            source_snapshots[source] = incoming_raw
+        merged_raw["importedSources"] = source_snapshots
     elif old_raw == incoming_raw:
         merged_raw = old_raw
     else:
@@ -1528,6 +1635,12 @@ def _player_from_row(row):
     ):
         value = player.pop(json_field)
         player[field] = _read_json_value(value, [] if field == "rank_entries" else {})
+    player["is_local"] = (
+        player["raw"].get("is_local")
+        if isinstance(player["raw"], dict)
+        and isinstance(player["raw"].get("is_local"), bool)
+        else None
+    )
     return player
 
 
@@ -1575,7 +1688,8 @@ def _selected_player_rank(player, mode_key):
     }.get(mode_key)
     if required_queue:
         return next(
-            (rank for rank in ranks if rank.get("queueType") == required_queue),
+            (rank for rank in ranks if rank.get("queueType") == required_queue
+             and _rank_score(rank) is not None),
             None,
         )
     ranked = [(rank, _rank_score(rank)) for rank in ranks]
@@ -1658,13 +1772,45 @@ def get_match_players_for_rank_capture(account_key, game_id, db_path=None):
             return []
         rows = connection.execute(
             """
-            SELECT id, match_id, player_index, summoner_id, puuid, summoner_name,
-                   riot_id, rank_entries_json, rank_source, player_json
+            SELECT id, match_id, player_index, team_id, summoner_id, puuid,
+                   summoner_name, riot_id, champion_id, kills, deaths, assists,
+                   rank_entries_json, rank_source, player_json
             FROM history_players WHERE match_id = ? ORDER BY player_index
             """,
             (match["id"],),
         ).fetchall()
     return [_rank_capture_player_from_row(row) for row in rows]
+
+
+def save_player_identity_snapshot(
+    player_id,
+    puuid=None,
+    riot_id=None,
+    db_path=None,
+):
+    puuid = _identity_value(puuid)
+    riot_id = _text(riot_id)
+    if riot_id and "#" not in riot_id:
+        riot_id = None
+    if puuid is None and riot_id is None:
+        return False
+
+    initialize_history_database(db_path)
+    with _database(db_path) as connection:
+        cursor = connection.execute(
+            """
+            UPDATE history_players
+            SET puuid = COALESCE(NULLIF(puuid, ''), ?),
+                riot_id = CASE
+                    WHEN riot_id IS NULL OR instr(riot_id, '#') = 0
+                    THEN COALESCE(?, riot_id)
+                    ELSE riot_id
+                END
+            WHERE id = ?
+            """,
+            (puuid, riot_id, player_id),
+        )
+    return cursor.rowcount > 0
 
 
 def get_players_missing_rank_snapshots(account_key=None, db_path=None):
@@ -1673,16 +1819,34 @@ def get_players_missing_rank_snapshots(account_key=None, db_path=None):
         rows = connection.execute(
             """
             SELECT p.id, p.match_id, p.player_index, p.summoner_id, p.puuid,
-                   p.summoner_name, p.riot_id, p.player_json
+                   p.summoner_name, p.riot_id, p.player_json, p.rank_entries_json,
+                   p.rank_source, m.account_key, m.game_id
             FROM history_players AS p
             JOIN history_matches AS m ON m.id = p.match_id
-            WHERE p.rank_entries_json IS NULL
+            WHERE (p.rank_entries_json IS NULL
+                   OR instr(p.rank_entries_json, '"unavailable":true') > 0
+                   OR p.riot_id IS NULL
+                   OR instr(p.riot_id, '#') = 0)
               AND (? IS NULL OR m.account_key = ?)
             ORDER BY p.match_id, p.player_index
             """,
             (str(account_key) if account_key else None, str(account_key) if account_key else None),
         ).fetchall()
     return [_rank_capture_player_from_row(row) for row in rows]
+
+
+def get_history_games_for_enrichment(account_key=None, db_path=None):
+    initialize_history_database(db_path)
+    with _database(db_path) as connection:
+        rows = connection.execute(
+            """
+            SELECT account_key, game_id FROM history_matches
+            WHERE (? IS NULL OR account_key = ?)
+            ORDER BY played_at DESC
+            """,
+            (str(account_key) if account_key else None, str(account_key) if account_key else None),
+        ).fetchall()
+    return [(row["account_key"], row["game_id"]) for row in rows]
 
 
 def save_player_rank_snapshot(
@@ -1705,7 +1869,10 @@ def save_player_rank_snapshot(
             WHERE id = ?
               AND (
                   rank_entries_json IS NULL
-                  OR (rank_source = 'current' AND ? = 'match_end')
+                  OR (rank_source = 'current' AND ? IN ('current', 'match_end'))
+                  OR (rank_entries_json = '[]' AND ? IN ('current', 'match_end'))
+                  OR (instr(rank_entries_json, '"unavailable":true') > 0
+                      AND (rank_source != 'match_end' OR ? = 'match_end'))
               )
             """,
             (
@@ -1713,6 +1880,8 @@ def save_player_rank_snapshot(
                 source,
                 captured_at or _now_iso(),
                 player_id,
+                source,
+                source,
                 source,
             ),
         )
@@ -1829,6 +1998,190 @@ def list_history_games(
             _add_game_rank_summaries(game)
             games.append(game)
     return {"games": games, "total": total, "limit": limit, "offset": offset}
+
+
+def repair_history_game(history_id, account_key, db_path=None):
+    history_id = _integer(history_id)
+    account_key = _identity_value(account_key)
+    if history_id is None or history_id < 1:
+        raise ValueError("L’identifiant de la partie à recalculer est invalide.")
+    if account_key is None:
+        raise ValueError("Le compte de l’historique doit être précisé.")
+
+    initialize_history_database(db_path)
+    with _database(db_path) as connection:
+        existing = connection.execute(
+            """
+            SELECT * FROM history_matches
+            WHERE id = ? AND account_key = ?
+            """,
+            (history_id, account_key),
+        ).fetchone()
+        if existing is None:
+            raise LookupError("Cette partie n’existe pas dans l’historique du compte.")
+        raw_stats = _read_json_value(existing["match_json"], None)
+        if not isinstance(raw_stats, dict):
+            raise ValueError("La copie locale de cette partie est invalide.")
+        source_keys = set(str(existing["source_key"]).split("+"))
+        source_snapshots = raw_stats.get("importedSources")
+        source_snapshots = source_snapshots if isinstance(source_snapshots, dict) else {}
+        history_snapshot = source_snapshots.get("lcu_history")
+        if not (
+            isinstance(history_snapshot, dict)
+            and isinstance(history_snapshot.get("participants"), list)
+            and isinstance(history_snapshot.get("participantIdentities"), list)
+        ):
+            history_snapshot = raw_stats
+
+        if "lcu" in source_keys:
+            repair_source = "lcu"
+            end_game_snapshot = source_snapshots.get("lcu")
+            if not isinstance(end_game_snapshot, dict):
+                end_game_snapshot = raw_stats
+            rank_before = _read_json_value(existing["pre_rank_json"], None)
+            rank_after = _read_json_value(existing["post_rank_json"], None)
+            match = normalize_end_game_stats(
+                end_game_snapshot,
+                captured_at=existing["captured_at"],
+                rank_before=rank_before,
+                rank_after=rank_after,
+                fallback_account_key=existing["account_key"],
+                fallback_account_riot_id=existing["account_name"],
+            )
+        elif (
+            "lcu_history" in source_keys
+            and isinstance(history_snapshot.get("participants"), list)
+            and isinstance(history_snapshot.get("participantIdentities"), list)
+        ):
+            repair_source = "lcu_history"
+            match = normalize_lcu_history_match(
+                history_snapshot,
+                {
+                    "summonerId": existing["account_key"],
+                    "displayName": existing["account_name"],
+                },
+                captured_at=existing["captured_at"],
+            )
+        else:
+            raise ValueError(
+                "Aucune copie locale du client exploitable n’est disponible pour cette partie."
+            )
+        if match["game_id"] != existing["game_id"]:
+            raise ValueError("La copie locale ne correspond pas à cette partie.")
+
+        player_rows = connection.execute(
+            """
+            SELECT * FROM history_players
+            WHERE match_id = ?
+            ORDER BY player_index
+            """,
+            (history_id,),
+        ).fetchall()
+        available_rows = list(player_rows)
+        matched_players = []
+        for player in match["players"]:
+            candidates = [
+                existing_player
+                for existing_player in available_rows
+                if _match_player_identity_matches(existing_player, player)
+            ]
+            if len(candidates) == 1:
+                existing_player = candidates[0]
+                matched_players.append((existing_player, player))
+                available_rows.remove(existing_player)
+
+        if match["lp_delta"] is None:
+            match["lp_delta"] = existing["lp_delta"]
+        if match["mastery_points_gained"] is None:
+            match["mastery_points_gained"] = existing["mastery_points_gained"]
+        if match["account_xp_gained"] is None:
+            local_player_rows = [
+                existing_player
+                for existing_player, player in matched_players
+                if player.get("is_local")
+            ]
+            if not local_player_rows:
+                for existing_player in player_rows:
+                    player_raw = _read_json_value(existing_player["player_json"], {})
+                    if isinstance(player_raw, dict) and player_raw.get("is_local") is True:
+                        local_player_rows.append(existing_player)
+            for existing_player in local_player_rows:
+                player_raw = _read_json_value(existing_player["player_json"], {})
+                if not isinstance(player_raw, dict):
+                    continue
+                imported_sources = player_raw.get("importedSources")
+                end_game_player = (
+                    imported_sources.get("lcu")
+                    if isinstance(imported_sources, dict)
+                    else None
+                )
+                if isinstance(end_game_player, dict):
+                    observed_xp = _integer(end_game_player.get("experienceEarned"))
+                    if observed_xp is not None:
+                        match["account_xp_gained"] = observed_xp
+                if match["account_xp_gained"] is not None:
+                    break
+            if match["account_xp_gained"] is None:
+                match["account_xp_gained"] = existing["account_xp_gained"]
+
+        connection.execute(
+            """
+            UPDATE history_matches SET
+                account_name = ?, played_at = ?, game_length_seconds = ?,
+                mode_key = ?, mode_label = ?, game_mode = ?, game_type = ?,
+                queue_type = ?, queue_id = ?, is_ranked = ?, result = ?,
+                local_team_id = ?, local_champion_id = ?, local_champion_name = ?,
+                local_role = ?, local_kills = ?, local_deaths = ?, local_assists = ?,
+                local_total_damage = ?, local_damage_per_minute = ?,
+                local_gold_earned = ?, local_gold_per_minute = ?, local_cs = ?,
+                lp_delta = ?, mastery_points_gained = ?, account_xp_gained = ?
+            WHERE id = ? AND account_key = ?
+            """,
+            (
+                match["account_name"],
+                match["played_at"],
+                match["game_length_seconds"],
+                match["mode_key"],
+                match["mode_label"],
+                match["game_mode"],
+                match["game_type"],
+                match["queue_type"],
+                match["queue_id"],
+                int(match["is_ranked"]),
+                match["result"],
+                match["local_team_id"],
+                match["local_champion_id"],
+                match["local_champion_name"],
+                match["local_role"],
+                match["local_kills"],
+                match["local_deaths"],
+                match["local_assists"],
+                match["local_total_damage"],
+                match["local_damage_per_minute"],
+                match["local_gold_earned"],
+                match["local_gold_per_minute"],
+                match["local_cs"],
+                match["lp_delta"],
+                match["mastery_points_gained"],
+                match["account_xp_gained"],
+                history_id,
+                account_key,
+            ),
+        )
+
+        _merge_imported_players(
+            connection,
+            history_id,
+            match["players"],
+            repair_source,
+            prefer_incoming=True,
+        )
+    return {
+        "repaired": True,
+        "game_id": match["game_id"],
+        "mastery_points_available": match["mastery_points_gained"] is not None,
+        "account_xp_available": match["account_xp_gained"] is not None,
+    }
 
 
 def get_history_stats(account_key=None, days=None, mode=None, db_path=None):
@@ -2164,12 +2517,12 @@ def _collector_loop():
                         saved_at = _now_iso()
                         if saved:
                             _set_collector_status("saved", "Partie ajoutée à l’historique.", saved_at=saved_at)
-                            _schedule_match_rank_capture(
-                                pending_stats,
-                                fallback_account_key=fallback_account_key,
-                            )
                         else:
                             _set_collector_status("saved", "Cette partie est déjà présente dans l’historique.")
+                        _schedule_match_rank_capture(
+                            pending_stats,
+                            fallback_account_key=fallback_account_key,
+                        )
                     pending_since = None
                     pending_stats = None
                     rank_before = None

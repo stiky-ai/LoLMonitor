@@ -205,6 +205,15 @@ HISTORY_HTML = r"""
             padding: 3px 7px; border: 1px solid #26384e; border-radius: 7px;
             background: rgba(15, 27, 45, .8); color: #cbd5e1; font-size: .68rem;
         }
+        #match-history-root .mh-repair-button {
+            min-height:27px; padding:3px 8px; border:1px solid #475569; border-radius:7px;
+            background:#16263b; color:#cbd5e1; font:inherit; font-size:.68rem; cursor:pointer;
+        }
+        #match-history-root .mh-repair-button:hover { border-color:#38bdf8; color:#e0f2fe; }
+        #match-history-root .mh-repair-button:disabled { opacity:.6; cursor:wait; }
+        #match-history-root .mh-gold-column { color:#eab308; }
+        #match-history-root .mh-number.mh-gold-column strong { color:#facc15; }
+        #match-history-root .mh-team-summary .mh-gold-total { color:#facc15; }
         #match-history-root .mh-team { margin-top: 10px; overflow: hidden; border: 1px solid #26384e; border-radius: 10px; }
         #match-history-root .mh-team-head {
             display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; padding: 7px 9px;
@@ -422,7 +431,7 @@ HISTORY_HTML = r"""
     <p id="mh-status" class="mh-status" role="status" aria-live="polite">Chargement de l’historique…</p>
     <p id="mh-collector-status" class="mh-status" role="status" aria-live="polite"></p>
     <details class="mh-rank-settings">
-        <summary>Classements des joueurs · configuration Riot</summary>
+        <summary>Classements des joueurs · client et API Riot</summary>
         <div class="mh-rank-settings-body">
             <input id="mh-rank-api-key" type="password" autocomplete="off" spellcheck="false"
                    aria-label="Clé Riot Developer" placeholder="Clé Riot Developer">
@@ -448,8 +457,9 @@ HISTORY_HTML = r"""
             <button id="mh-rank-clear" type="button">Effacer la clé</button>
             <button id="mh-rank-enrich" type="button">Compléter les anciennes parties · rang actuel</button>
             <small>
-                La clé est conservée localement et envoyée uniquement aux serveurs Riot. Les joueurs sans rang
-                ou non classés sont exclus des moyennes. Les rangs des anciennes parties sont les rangs actuels.
+                Le client LoL est utilisé en priorité. La clé Riot est facultative et conservée localement.
+                Les joueurs sans rang ou non classés sont exclus des moyennes. Les rangs des anciennes parties
+                sont les rangs actuels.
                 <a href="https://developer.riotgames.com/" target="_blank" rel="noopener noreferrer">Obtenir une clé Riot Developer</a>.
             </small>
             <span id="mh-rank-settings-status" class="mh-rank-settings-status" role="status" aria-live="polite"></span>
@@ -530,7 +540,7 @@ HISTORY_HTML = r"""
             let augmentCatalog = null;
             let augmentCatalogPromise = null;
             let augmentCatalogError = null;
-            let lastRankJobState = null;
+            let lastRankJobUpdatedAt = null;
             let summonerSpellCatalog = null;
             let summonerSpellCatalogPromise = null;
             let summonerSpellCatalogError = null;
@@ -635,8 +645,9 @@ HISTORY_HTML = r"""
 
             function rankTooltip(player, rank) {
                 const ranks = Array.isArray(player.rank_entries) ? player.rank_entries : [];
-                const lines = ranks.map(rankDetails);
+                const lines = ranks.filter(entry => !entry.unavailable && !entry.unranked).map(rankDetails);
                 if (!lines.length) lines.push("Aucun rang classé disponible.");
+                if (ranks.some(entry => entry.unavailable)) lines.push("Une file de classement est indisponible.");
                 const provenance = rankProvenanceDescription(player.rank_source);
                 if (provenance) lines.push(provenance);
                 if (player.rank_captured_at) lines.push(`Relevé : ${formatDate(player.rank_captured_at)}`);
@@ -682,7 +693,8 @@ HISTORY_HTML = r"""
                 const missing = element(
                     "span",
                     "mh-rank-missing",
-                    player.rank_source ? "Non classé" : "Rang indisponible"
+                    player.rank_source && !(player.rank_entries || []).some(entry => entry.unavailable)
+                        ? "Non classé" : "Rang indisponible"
                 );
                 missing.title = rankTooltip(player, null);
                 return missing;
@@ -891,10 +903,14 @@ HISTORY_HTML = r"""
             }
 
             function localPlayer(game) {
-                return game.players.find(player =>
+                const players = game.players || [];
+                if (players.some(player => typeof player.is_local === "boolean")) {
+                    return players.find(player => player.is_local === true);
+                }
+                return players.find(player =>
                     String(player.team_id) === String(game.local_team_id)
                     && Number(player.champion_id) === Number(game.local_champion_id)
-                ) || game.players.find(player => Number(player.champion_id) === Number(game.local_champion_id));
+                ) || players.find(player => Number(player.champion_id) === Number(game.local_champion_id));
             }
 
             function opposingRolePlayer(game) {
@@ -1283,7 +1299,7 @@ HISTORY_HTML = r"""
                 const summary = element("span", "mh-team-summary");
                 summary.append(kdaNode(kills, deaths, assists, "mh-team-kda"));
                 summary.append(element("span", "mh-kda-separator", "·"));
-                summary.append(element("span", "", `${formatK(totalGold)} or`));
+                summary.append(element("span", "mh-gold-total", `${formatK(totalGold)} or`));
                 head.append(summary);
                 team.append(head);
                 const labels = element("div", "mh-player mh-player-header");
@@ -1292,11 +1308,18 @@ HISTORY_HTML = r"""
                 );
                 team.append(labels);
                 teamPlayers.forEach(player => {
+                    const hasLocalPlayerMarker = teamPlayers.some(
+                        candidate => typeof candidate.is_local === "boolean"
+                    );
                     team.append(playerRow(
                         player,
                         game,
                         maxDamage,
-                        localTeam && Number(player.champion_id) === Number(game.local_champion_id),
+                        localTeam && (
+                            hasLocalPlayerMarker
+                                ? player.is_local === true
+                                : Number(player.champion_id) === Number(game.local_champion_id)
+                        ),
                         !localTeam
                     ));
                 });
@@ -1306,6 +1329,31 @@ HISTORY_HTML = r"""
             function renderDetail(game, detailNode) {
                 detailNode.replaceChildren();
                 const summary = element("div", "mh-summary-strip");
+                const hasLocalSnapshot = String(game.source_key || "")
+                    .split("+")
+                    .some(source => source === "lcu" || source === "lcu_history");
+                if (hasLocalSnapshot) {
+                    const repairButton = element("button", "mh-repair-button", "Recalculer cette partie");
+                    repairButton.type = "button";
+                    repairButton.addEventListener("click", async () => {
+                        repairButton.disabled = true;
+                        repairButton.textContent = "Recalcul en cours…";
+                        try {
+                            const response = await fetch(
+                                apiUrl(`/history/api/games/${encodeURIComponent(game.id)}/repair`),
+                                {method: "POST", cache: "no-store"}
+                            );
+                            const data = await response.json();
+                            if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+                            if (await loadGames()) setStatus(data.message || "Partie recalculée.");
+                        } catch (error) {
+                            setStatus(`Impossible de recalculer la partie : ${error.message}`, true);
+                            repairButton.disabled = false;
+                            repairButton.textContent = "Recalculer cette partie";
+                        }
+                    });
+                    summary.append(repairButton);
+                }
                 if (game.is_imported) {
                     const sources = String(game.source_key || "")
                         .split("+")
@@ -1570,15 +1618,19 @@ HISTORY_HTML = r"""
                         : "";
                     if (status.message) {
                         setRankSettingsStatus(`${status.message}${progress}`, status.state === "error");
+                        if (status.state === "error") {
+                            setStatus(`Enrichissement Riot échoué : ${status.message}`, true);
+                        }
                     }
+                    const jobFinished = status.state === "completed" || status.state === "unavailable";
                     if (
-                        (lastRankJobState === "running" || lastRankJobState === "queued")
-                        && status.state === "completed"
+                        jobFinished
+                        && status.updatedAt !== lastRankJobUpdatedAt
                         && activeView === "history"
                     ) {
                         await loadGames();
                     }
-                    lastRankJobState = status.state;
+                    lastRankJobUpdatedAt = status.updatedAt || lastRankJobUpdatedAt;
                 } catch (error) {
                     setRankSettingsStatus(`État des rangs indisponible : ${error.message}`, true);
                 }
@@ -1627,7 +1679,9 @@ HISTORY_HTML = r"""
                         );
                         return;
                     }
-                    if (refreshSucceeded) setStatus(summary);
+                    if (refreshSucceeded) setStatus(data.enrichment_error
+                        ? `${summary} Enrichissement impossible : ${data.enrichment_error}`
+                        : `${summary} Complétion des joueurs en arrière-plan.`);
                     else setStatus(`${summary} La vue n’a pas pu être rechargée.`, true);
                 } catch (error) {
                     setStatus(`Impossible d’importer l’historique du client LoL : ${error.message}`, true);

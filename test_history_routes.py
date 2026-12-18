@@ -1,6 +1,8 @@
 import io
 import importlib
+import json
 import os
+import sqlite3
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -74,11 +76,11 @@ class MatchHistoryRouteTests(unittest.TestCase):
                 })
         return players
 
-    def _get_monitoring_data(self, players):
+    def _get_monitoring_data(self, players, active_name="ORDER-UTILITY-0", current_gold=400):
         payload = {
             "activePlayer": {
-                "summonerName": "ORDER-UTILITY-0",
-                "currentGold": 400,
+                "summonerName": active_name,
+                "currentGold": current_gold,
             },
             "allPlayers": players,
         }
@@ -106,6 +108,125 @@ class MatchHistoryRouteTests(unittest.TestCase):
             "https://ddragon.leagueoflegends.com/cdn/test-version/img/champion/Caitlyn.png",
         )
         self.assertIsNone(payload["blue"][0]["champion_icon"])
+
+    def test_monitoring_gold_difference_is_relative_to_the_active_players_team(self):
+        roles = ["UTILITY", "TOP", "BOTTOM", "MIDDLE", "JUNGLE"]
+        for riot_team, hud_team in (("ORDER", "blue"), ("CHAOS", "red")):
+            with self.subTest(team=riot_team):
+                players = self._monitoring_players({
+                    "ORDER": roles,
+                    "CHAOS": roles,
+                })
+                active_name = f"{riot_team}-UTILITY-0"
+                next(player for player in players if player["summonerName"] == active_name)["items"] = [
+                    {"price": 400, "count": 1},
+                ]
+
+                payload = self._get_monitoring_data(
+                    players,
+                    active_name=active_name,
+                    current_gold=5000,
+                )
+
+                self.assertEqual(payload["active_team"], hud_team)
+                self.assertEqual(payload["diff"], 400)
+
+    def test_monitoring_active_player_gold_counts_items_but_not_unspent_gold(self):
+        roles = ["UTILITY", "TOP", "BOTTOM", "MIDDLE", "JUNGLE"]
+        players = self._monitoring_players({
+            "ORDER": roles,
+            "CHAOS": roles,
+        })
+        active_player = next(
+            player for player in players
+            if player["summonerName"] == "ORDER-UTILITY-0"
+        )
+        active_player["items"] = [{"price": 2500, "count": 1}]
+
+        payload = self._get_monitoring_data(
+            players,
+            current_gold=9000,
+        )
+
+        active_gold = next(
+            player["gold"] for player in payload["blue"]
+            if player["name"] == "ORDER-UTILITY-0"
+        )
+        self.assertEqual(active_gold, 2500)
+        self.assertEqual(payload["blue_total"], 2500)
+
+    def test_monitoring_pairs_mirrored_roles_and_calculates_each_gap_for_active_team(self):
+        roles = ["UTILITY", "TOP", "BOTTOM", "MIDDLE", "JUNGLE"]
+        players = self._monitoring_players({
+            "ORDER": roles,
+            "CHAOS": roles,
+        })
+        next(player for player in players if player["summonerName"] == "ORDER-TOP-1")["items"] = [
+            {"price": 2500, "count": 1},
+        ]
+        next(player for player in players if player["summonerName"] == "CHAOS-TOP-1")["items"] = [
+            {"price": 1000, "count": 1},
+        ]
+
+        payload = self._get_monitoring_data(players, active_name="CHAOS-UTILITY-0")
+
+        self.assertTrue(payload["roles_mirrored"])
+        self.assertEqual(payload["diff"], -1500)
+        self.assertEqual(payload["role_diffs"][0], {"role": "top", "diff": -1500})
+
+    def test_monitoring_spell_payload_includes_data_dragon_icon_urls(self):
+        roles = ["UTILITY", "TOP", "BOTTOM", "MIDDLE", "JUNGLE"]
+        players = self._monitoring_players({
+            "ORDER": roles,
+            "CHAOS": roles,
+        })
+        players[1]["summonerSpells"] = {
+            "summonerSpellOne": {"displayName": "Flash", "id": 4},
+            "summonerSpellTwo": {"displayName": "Ignite", "id": 14},
+        }
+
+        payload = self._get_monitoring_data(players)
+
+        self.assertEqual(payload["blue"][0]["spells"], [
+            {
+                "name": "Flash",
+                "id": 4,
+                "icon": "https://ddragon.leagueoflegends.com/cdn/test-version/img/spell/SummonerFlash.png",
+            },
+            {
+                "name": "Ignite",
+                "id": 14,
+                "icon": "https://ddragon.leagueoflegends.com/cdn/test-version/img/spell/SummonerDot.png",
+            },
+        ])
+
+    def test_monitoring_spell_icons_cover_localized_and_raw_spell_names(self):
+        spell_names = {
+            "Purification": "SummonerBoost.png",
+            "Fatigue": "SummonerExhaust.png",
+            "Saut éclair": "SummonerFlash.png",
+            "Fantôme": "SummonerHaste.png",
+            "Soins": "SummonerHeal.png",
+            "SummonerSmite": "SummonerSmite.png",
+            "Téléportation": "SummonerTeleport.png",
+            "Clarté": "SummonerMana.png",
+            "Embrasement": "SummonerDot.png",
+            "Barrière": "SummonerBarrier.png",
+            "Marque": "SummonerSnowball.png",
+        }
+
+        with patch.object(hud_monitor, "MASTERY_DD_VERSION", "test-version"):
+            for spell_name, image in spell_names.items():
+                with self.subTest(spell=spell_name):
+                    icon = hud_monitor._monitoring_spell_icon({
+                        "displayName": spell_name,
+                        "rawDisplayName": spell_name,
+                    })
+
+                    self.assertEqual(
+                        icon,
+                        f"https://ddragon.leagueoflegends.com/cdn/test-version/img/spell/{image}",
+                    )
 
     def test_monitoring_preserves_both_team_orders_when_a_role_is_missing(self):
         blue_roles = ["UTILITY", "TOP", "TOP", "MIDDLE", "JUNGLE"]
@@ -138,6 +259,264 @@ class MatchHistoryRouteTests(unittest.TestCase):
         self.assertEqual(game_data["games"][0]["players"][0]["championName"], "Caitlyn")
         self.assertEqual(stats_response.status_code, 200)
         self.assertEqual(stats_response.get_json()["games"], 1)
+
+    def test_history_api_recalculates_only_the_selected_local_match(self):
+        payload = game_payload()
+        payload.update({
+            "gameId": 987655,
+            "gameMode": "KIWI",
+            "queueId": None,
+            "queueType": None,
+            "ranked": False,
+            "experienceEarned": 0,
+            "localPlayer": {
+                "summonerId": 101,
+                "championId": 498,
+                "teamId": 100,
+            },
+        })
+        local_team_players = payload["teams"][0]["players"]
+        local_team_players[0].pop("summonerId")
+        local_team_players[0]["championId"] = 55
+        local_team_players[1].pop("summonerId")
+        local_team_players[1]["summonerName"] = "StikyTheGolden"
+        local_team_players[1]["championId"] = 498
+        local_team_players[1]["experienceEarned"] = 30
+        match_history_service.save_end_game_stats(payload)
+
+        connection = sqlite3.connect(match_history_service.HISTORY_DB_PATH)
+        target_id = connection.execute(
+            "SELECT id FROM history_matches WHERE game_id = ?",
+            ("987655",),
+        ).fetchone()[0]
+        other_id = connection.execute(
+            "SELECT id FROM history_matches WHERE game_id = ?",
+            ("987654",),
+        ).fetchone()[0]
+        connection.execute(
+            """
+            UPDATE history_matches
+            SET mode_key = 'kiwi', mode_label = 'Kiwi', local_champion_id = 55,
+                mastery_points_gained = 467
+            WHERE id = ?
+            """,
+            (target_id,),
+        )
+        connection.execute(
+            """
+            UPDATE history_matches
+            SET mode_key = 'kiwi', mode_label = 'Kiwi', local_champion_id = 22
+            WHERE id = ?
+            """,
+            (other_id,),
+        )
+        connection.execute(
+            "UPDATE history_players SET champion_id = 55 WHERE match_id = ? AND player_index = 1",
+            (target_id,),
+        )
+        connection.commit()
+        connection.close()
+
+        with patch.object(hud_monitor, "start_match_rank_capture") as start_capture:
+            repair_response = self.client.post(
+                f"/history/api/games/{target_id}/repair?account=101"
+            )
+        history_response = self.client.get("/history/api/games?account=101")
+
+        self.assertEqual(repair_response.status_code, 200)
+        self.assertTrue(repair_response.get_json()["repaired"])
+        self.assertTrue(repair_response.get_json()["rank_enrichment_queued"])
+        self.assertTrue(repair_response.get_json()["mastery_points_available"])
+        self.assertTrue(repair_response.get_json()["account_xp_available"])
+        start_capture.assert_called_once_with(
+            "101",
+            "987655",
+            rank_source="current",
+        )
+        games = {
+            str(game["id"]): game
+            for game in history_response.get_json()["games"]
+        }
+        repaired = games[str(target_id)]
+        untouched = games[str(other_id)]
+        self.assertEqual(repaired["mode_key"], "aram_chaos")
+        self.assertEqual(repaired["local_champion_id"], 498)
+        self.assertEqual(repaired["account_xp_gained"], 30)
+        self.assertEqual(repaired["mastery_points_gained"], 467)
+        self.assertTrue(repaired["players"][1]["is_local"])
+        self.assertEqual(untouched["mode_key"], "kiwi")
+        self.assertEqual(untouched["local_champion_id"], 22)
+
+    def test_imported_client_match_can_be_recalculated_from_its_saved_snapshot(self):
+        account = {
+            "summonerId": 101,
+            "puuid": "local-puuid",
+            "gameName": "StikyTheGolden",
+            "tagLine": "EUW",
+        }
+        imported_record = {
+            "gameId": 987655,
+            "gameCreation": 1797385385535,
+            "gameDuration": 1200,
+            "gameMode": "KIWI",
+            "gameType": "MATCHED_GAME",
+            "queueId": 2400,
+            "teams": [
+                {"teamId": 100, "win": "Fail"},
+                {"teamId": 200, "win": "Win"},
+            ],
+            "participantIdentities": [
+                {
+                    "participantId": 1,
+                    "player": {
+                        "summonerId": 101,
+                        "puuid": "local-puuid",
+                        "summonerName": "StikyTheGolden",
+                    },
+                },
+                {
+                    "participantId": 2,
+                    "player": {
+                        "summonerId": 102,
+                        "puuid": "other-puuid",
+                        "summonerName": "LonnyLort",
+                    },
+                },
+            ],
+            "participants": [
+                {
+                    "participantId": 1,
+                    "teamId": 100,
+                    "championId": 498,
+                    "stats": {
+                        "kills": 5,
+                        "deaths": 16,
+                        "assists": 20,
+                        "goldEarned": 17500,
+                    },
+                },
+                {
+                    "participantId": 2,
+                    "teamId": 200,
+                    "championId": 22,
+                    "stats": {
+                        "kills": 6,
+                        "deaths": 16,
+                        "assists": 23,
+                        "goldEarned": 16900,
+                    },
+                },
+            ],
+        }
+        imported_record["participantIdentities"] = imported_record["participantIdentities"][:1]
+        imported_record["participants"] = imported_record["participants"][:1]
+        match_history_service.import_lcu_match_history(
+            [imported_record],
+            account,
+        )
+        end_game_stats = {
+            "gameId": 987655,
+            "summonerId": 101,
+            "summonerName": "StikyTheGolden",
+            "gameLength": 1200,
+            "gameMode": "KIWI",
+            "gameType": "MATCHED_GAME",
+            "myTeamStatus": "LOSS",
+            "teams": [
+                {
+                    "teamId": 100,
+                    "isPlayerTeam": True,
+                    "isWinningTeam": False,
+                    "players": [
+                        {
+                            "summonerId": 101,
+                            "puuid": "local-puuid",
+                            "summonerName": "StikyTheGolden",
+                            "championId": 498,
+                            "experienceEarned": 30,
+                            "stats": {
+                                "CHAMPIONS_KILLED": 5,
+                                "NUM_DEATHS": 16,
+                                "ASSISTS": 20,
+                                "GOLD_EARNED": 17500,
+                            },
+                        }
+                    ],
+                },
+                {
+                    "teamId": 200,
+                    "isPlayerTeam": False,
+                    "isWinningTeam": True,
+                    "players": [
+                        {
+                            "summonerId": 102,
+                            "puuid": "other-puuid",
+                            "summonerName": "LonnyLort",
+                            "championId": 22,
+                            "experienceEarned": 20,
+                            "stats": {
+                                "CHAMPIONS_KILLED": 6,
+                                "NUM_DEATHS": 16,
+                                "ASSISTS": 23,
+                                "GOLD_EARNED": 16900,
+                            },
+                        }
+                    ],
+                },
+            ],
+        }
+        match_history_service.save_end_game_stats(end_game_stats)
+
+        connection = sqlite3.connect(match_history_service.HISTORY_DB_PATH)
+        game_id = connection.execute(
+            "SELECT id FROM history_matches WHERE game_id = ?",
+            ("987655",),
+        ).fetchone()[0]
+        raw_match = json.loads(connection.execute(
+            "SELECT match_json FROM history_matches WHERE id = ?",
+            (game_id,),
+        ).fetchone()[0])
+        raw_match.pop("importedSources", None)
+        connection.execute(
+            "UPDATE history_matches SET match_json = ? WHERE id = ?",
+            (json.dumps(raw_match), game_id),
+        )
+        connection.execute(
+            """
+            UPDATE history_matches
+            SET mode_key = 'kiwi', mode_label = 'Kiwi', local_champion_id = 22,
+                account_xp_gained = 0
+            WHERE id = ?
+            """,
+            (game_id,),
+        )
+        connection.execute(
+            "UPDATE history_players SET champion_id = 22 WHERE match_id = ? AND player_index = 0",
+            (game_id,),
+        )
+        connection.commit()
+        connection.close()
+
+        with patch.object(hud_monitor, "start_match_rank_capture") as start_capture:
+            response = self.client.post(
+                f"/history/api/games/{game_id}/repair?account=101"
+            )
+        games_response = self.client.get("/history/api/games?account=101")
+        repaired = games_response.get_json()["games"][0]
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.get_json()["repaired"])
+        self.assertTrue(response.get_json()["rank_enrichment_queued"])
+        start_capture.assert_called_once_with(
+            "101",
+            "987655",
+            rank_source="current",
+        )
+        self.assertEqual(repaired["mode_key"], "aram_chaos")
+        self.assertEqual(repaired["local_champion_id"], 498)
+        self.assertEqual(repaired["account_xp_gained"], 30)
+        self.assertTrue(repaired["is_imported"])
+        self.assertTrue(repaired["players"][0]["is_local"])
 
     def test_invalid_saved_champion_name_falls_back_to_champion_catalog(self):
         game = {
@@ -180,6 +559,9 @@ class MatchHistoryRouteTests(unittest.TestCase):
         self.assertEqual(panel_response.status_code, 200)
         self.assertIn("match-history-root", panel_response.get_data(as_text=True))
         self.assertIn('id="mh-import-lcu"', panel_response.get_data(as_text=True))
+        self.assertIn("Recalculer cette partie", panel_response.get_data(as_text=True))
+        self.assertIn('source === "lcu_history"', panel_response.get_data(as_text=True))
+        self.assertIn("mh-gold-column strong", panel_response.get_data(as_text=True))
         self.assertNotIn("__DD_VERSION__", panel_response.get_data(as_text=True))
         self.assertEqual(mastery_response.status_code, 200)
         self.assertEqual(mastery_response.get_json(), {"available": False})
@@ -206,7 +588,9 @@ class MatchHistoryRouteTests(unittest.TestCase):
                     hud_monitor,
                     "import_lcu_match_history",
                     return_value={"inserted": 21, "enriched": 0, "unchanged": 0},
-                ) as importer:
+                ) as importer, patch.object(
+                    hud_monitor, "start_current_rank_enrichment"
+                ) as enrich:
                     response = self.client.post("/history/api/import-lcu")
 
         self.assertEqual(response.status_code, 200)
@@ -215,6 +599,7 @@ class MatchHistoryRouteTests(unittest.TestCase):
             {
                 "account_key": "202",
                 "fetched": 21,
+                "enrichment_error": None,
                 "inserted": 21,
                 "enriched": 0,
                 "unchanged": 0,
@@ -225,6 +610,7 @@ class MatchHistoryRouteTests(unittest.TestCase):
             ("local-puuid", 20, 40),
         ])
         importer.assert_called_once_with(first_page + last_page, account)
+        enrich.assert_called_once_with(account_key="202", game_ids=list(range(1, 21)))
 
     def test_lcu_history_import_returns_client_errors_without_importing(self):
         with patch.object(

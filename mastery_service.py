@@ -155,6 +155,60 @@ def get_lcu_match_history_page(puuid, start, end):
     return {"games": history["games"], "gameCount": game_count}, 200
 
 
+def _get_lcu_object(endpoint, description):
+    response, error = _get_lcu_response(endpoint)
+    if error:
+        return error
+    if response.status_code in (204, 404):
+        return {"error": f"{description} indisponible dans le client."}, 404
+    if response.status_code != 200:
+        return {"error": f"{description} refusé par le client (HTTP {response.status_code})."}, 502
+    try:
+        payload = response.json()
+    except ValueError:
+        return {"error": f"{description} invalide dans le client."}, 502
+    if not isinstance(payload, dict):
+        return {"error": f"Format invalide : {description.lower()}."}, 502
+    return payload, 200
+
+
+def get_lcu_match_detail(game_id):
+    if not str(game_id).isdigit():
+        return {"error": "Identifiant de partie client invalide."}, 400
+    payload, status = _get_lcu_object(
+        f"/lol-match-history/v1/games/{quote(str(game_id), safe='')}",
+        "Détail de partie",
+    )
+    if status == 200 and (
+        str(payload.get("gameId")) != str(game_id)
+        or not isinstance(payload.get("participants"), list)
+        or not isinstance(payload.get("participantIdentities"), list)
+    ):
+        return {"error": "Détail de partie invalide dans le client."}, 502
+    return payload, status
+
+
+def get_lcu_summoner(summoner_id):
+    if not str(summoner_id).isdigit():
+        return {"error": "Identifiant de joueur client invalide."}, 400
+    return _get_lcu_object(
+        f"/lol-summoner/v1/summoners/{quote(str(summoner_id), safe='')}",
+        "Profil de joueur",
+    )
+
+
+def get_lcu_player_ranked_stats(puuid):
+    if not isinstance(puuid, str) or not puuid.strip():
+        return {"error": "Identifiant de classement client invalide."}, 400
+    payload, status = _get_lcu_object(
+        f"/lol-ranked/v1/ranked-stats/{quote(puuid.strip(), safe='')}",
+        "Classement du joueur",
+    )
+    if status == 200 and not isinstance(payload.get("queues"), list):
+        return {"error": "Classement du joueur invalide dans le client."}, 502
+    return payload, status
+
+
 def get_end_game_stats():
     response, error = _get_lcu_response("/lol-end-of-game/v1/eog-stats-block")
     if error:

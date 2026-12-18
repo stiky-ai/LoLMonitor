@@ -9,6 +9,7 @@ import urllib3
 import json
 import os
 import sqlite3
+import unicodedata
 import webbrowser
 from threading import Timer
 
@@ -31,6 +32,7 @@ from match_history_service import (
     import_lcu_match_history,
     list_history_accounts,
     list_history_games,
+    repair_history_game,
     start_history_collector,
 )
 from riot_rank_service import (
@@ -40,6 +42,7 @@ from riot_rank_service import (
     get_rank_settings,
     save_rank_settings,
     start_current_rank_enrichment,
+    start_match_rank_capture,
 )
 from match_history_view import HISTORY_HTML
 
@@ -277,20 +280,42 @@ button:focus-visible,input:focus-visible,select:focus-visible {outline:2px solid
 #monitoring #blue {border-top:3px solid #38bdf8;}
 #monitoring #red {border-top:3px solid #fb7185;}
 #monitoring .team-header {margin:0 0 16px;padding:4px 2px 12px;border-bottom:1px solid rgba(148,163,184,.18);font-size:clamp(1.3rem,2.4vw,1.8rem);letter-spacing:.035em;}
-#monitoring #blue .team-header {color:#7dd3fc;}
-#monitoring #red .team-header {color:#fda4af;}
+#monitoring #blue .team-header {color:#38bdf8;}
+#monitoring #red .team-header {color:#fb7185;}
+#monitoring .team-total {color:#facc15;}
 #monitoring .player {display:flex;flex-direction:column;gap:7px;margin:10px 0;padding:14px 15px;border:1px solid rgba(148,163,184,.12);border-radius:13px;background:linear-gradient(115deg,rgba(30,41,59,.92),rgba(21,32,49,.9));box-shadow:0 7px 18px rgba(0,0,0,.14);transition:border-color .18s,transform .18s,background .18s;}
 #monitoring .player:hover {transform:translateY(-1px);border-color:rgba(125,211,252,.3);background:linear-gradient(115deg,rgba(37,54,76,.96),rgba(21,32,49,.94));}
 #monitoring .player .gold {font-size:1.04rem;font-variant-numeric:tabular-nums;}
-#monitoring .spell-row {display:flex;align-items:center;gap:8px;min-height:34px;padding-top:6px;border-top:1px solid rgba(148,163,184,.1);color:#cbd5e1;font-size:.88rem;}
-#monitoring .spell-row .timer {min-width:42px;color:#6ee7b7;font-variant-numeric:tabular-nums;font-weight:750;}
-#monitoring .spell-row button {margin-left:auto;padding:5px 10px;border:1px solid rgba(56,189,248,.26);border-radius:8px;background:rgba(8,145,178,.15);color:#bae6fd;font:inherit;font-size:.78rem;font-weight:700;cursor:pointer;transition:background .18s,border-color .18s;}
+#monitoring .spell-list {display:flex;flex-wrap:wrap;gap:6px;}
+#monitoring .spell-row {display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:3px 5px;border:1px solid rgba(148,163,184,.12);border-radius:9px;color:#cbd5e1;font-size:.82rem;}
+#monitoring .spell-icon {display:block;width:24px;height:24px;border-radius:5px;object-fit:cover;}
+#monitoring .spell-row .timer {min-width:32px;color:#6ee7b7;font-variant-numeric:tabular-nums;font-weight:750;}
+#monitoring .spell-row button {padding:4px 7px;border:1px solid rgba(56,189,248,.26);border-radius:7px;background:rgba(8,145,178,.15);color:#bae6fd;font:inherit;font-size:.75rem;font-weight:700;cursor:pointer;transition:background .18s,border-color .18s;}
 #monitoring .spell-row button:hover {border-color:#38bdf8;background:rgba(8,145,178,.3);}
+#monitoring #role-diffs {display:none;}
+#monitoring.has-matchups {display:grid;grid-template-columns:minmax(0,1fr) minmax(84px,104px) minmax(0,1fr);align-items:stretch;}
+#monitoring.has-matchups .team {display:contents;}
+#monitoring.has-matchups #role-diffs {display:contents;}
+#monitoring .role-diff-heading {margin:0 0 16px;padding:4px 0 12px;border-bottom:1px solid rgba(148,163,184,.18);color:#94a3b8;font-size:.8rem;font-weight:700;text-align:center;text-transform:uppercase;}
+#monitoring .role-gold-diff {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-width:0;margin:10px 0;color:#94a3b8;text-align:center;}
+#monitoring .role-gold-diff strong {color:#facc15;font-size:clamp(.78rem,1.3vw,1rem);font-variant-numeric:tabular-nums;}
+#monitoring .role-gold-diff .role-name {font-size:.68rem;font-weight:750;letter-spacing:.04em;}
+#monitoring .role-gold-diff.ahead strong {color:#22c55e;}
+#monitoring .role-gold-diff.behind strong {color:#ef4444;}
 #game-navigation-status {min-height:1.2em;margin:0 auto;color:#a5f3fc;font-size:.84rem;text-align:center;}
 #game-navigation-status.is-error {color:#fca5a5;}
 @media (max-width: 760px) {
     #monitoring {align-items:stretch;gap:12px;}
     #monitoring .team {width:100%;flex:0 0 auto;padding:14px;}
+    #monitoring.has-matchups {grid-template-columns:minmax(0,1fr) 68px minmax(0,1fr);gap:7px;}
+    #monitoring.has-matchups .team {width:auto;flex:none;padding:0;}
+    #monitoring.has-matchups .player {padding:9px 7px;}
+    #monitoring.has-matchups .player-heading {gap:6px;font-size:.82rem;}
+    #monitoring.has-matchups .champion-icon-frame {width:30px;height:30px;flex-basis:30px;}
+    #monitoring.has-matchups .spell-row {gap:3px;padding:2px;}
+    #monitoring.has-matchups .spell-icon {width:19px;height:19px;}
+    #monitoring.has-matchups .spell-row .timer {min-width:24px;font-size:.72rem;}
+    #monitoring.has-matchups .spell-row button {padding:3px 4px;font-size:.68rem;}
 }
 @media (max-width: 420px) {
     #monitoring .team {padding:11px;}
@@ -335,6 +360,7 @@ button:focus-visible,input:focus-visible,select:focus-visible {outline:2px solid
     <div class="diff" id="diff"></div>
     <div id="monitoring" class="container">
         <div id="blue" class="team"></div>
+        <div id="role-diffs" aria-label="Écart d’or par rôle"></div>
         <div id="red" class="team"></div>
     </div>
 </div>
@@ -716,6 +742,9 @@ async function setAramBaseCompanionEnabled(enabled) {
 }
 
 let timers = {};
+let monitoringSummonerSpellCatalog = null;
+let monitoringSummonerSpellCatalogPromise = null;
+let monitoringSummonerSpellCatalogError = null;
 const SPELL_COOLDOWNS = {
     "Flash":300,"Saut éclair":300,"Ignite":180,"Embrasement":180,
     "Teleport":360,"Téléportation":360,"Heal":240,"Soins":240,
@@ -736,54 +765,110 @@ function getRemaining(player, spell){
     return rem + "s";
 }
 
+function normalizeMonitoringSpellName(value){
+    return String(value || "").normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function loadMonitoringSummonerSpellCatalog(version){
+    if (monitoringSummonerSpellCatalog || monitoringSummonerSpellCatalogPromise || monitoringSummonerSpellCatalogError) return;
+    monitoringSummonerSpellCatalogPromise = fetch(
+        `https://ddragon.leagueoflegends.com/cdn/${encodeURIComponent(version)}/data/fr_FR/summoner.json`,
+        {cache: "force-cache"}
+    )
+        .then(async response => {
+            const data = await response.json();
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            if (!data.data || typeof data.data !== "object") {
+                throw new Error("Le catalogue de sorts d’invocateur est invalide.");
+            }
+            const byId = {};
+            const byName = {};
+            Object.values(data.data).forEach(spell => {
+                const spellId = Number(spell.key);
+                const image = spell.image && spell.image.full;
+                if (!Number.isFinite(spellId) || !image || !spell.name) return;
+                byId[spellId] = image;
+                byName[normalizeMonitoringSpellName(spell.name)] = image;
+            });
+            if (!Object.keys(byId).length) {
+                throw new Error("Aucun sort d’invocateur exploitable.");
+            }
+            monitoringSummonerSpellCatalog = {byId, byName};
+            monitoringSummonerSpellCatalogPromise = null;
+        })
+        .catch(error => {
+            monitoringSummonerSpellCatalogPromise = null;
+            monitoringSummonerSpellCatalogError = error;
+            console.error("Erreur de chargement des icônes de sorts :", error);
+        });
+}
+
 async function updateHUD(){
     try {
         const res = await fetch('/data');
         const data = await res.json();
-        document.getElementById("diff").innerText = `Gold Diff: ${data.diff > 0 ? '+' : ''}${data.diff}`;
+        if (!monitoringSummonerSpellCatalog && !monitoringSummonerSpellCatalogPromise && !monitoringSummonerSpellCatalogError) {
+            loadMonitoringSummonerSpellCatalog(data.spell_version);
+        }
+        document.getElementById("diff").innerText = `Gold Diff: ${formatGoldDiff(data.diff)}`;
         document.getElementById("diff").style.color = data.diff > 0 ? "#22c55e" : data.diff < 0 ? "#ef4444" : "#ffffff";
 
-        function render(id, team, total){
-            // Calcul de la couleur
-            const diff = document.getElementById("diff").innerText.match(/(-?\\d+)/)?.[0] || "0";
-            const diffNum = parseInt(diff);
+        function formatGold(value){
+            const amount = Number(value) || 0;
+            if (Math.abs(amount) < 1000) return String(amount);
+            return `${(amount / 1000).toFixed(1).replace(/\\.0$/, "")}k`;
+        }
 
-            let colorClass = "";
-            if (id === "blue") {
-                colorClass = diffNum > 0 ? "gold-green" : diffNum < 0 ? "gold-red" : "";
-            } else { // red
-                colorClass = diffNum < 0 ? "gold-green" : diffNum > 0 ? "gold-red" : "";
-            }
+        function formatGoldDiff(value){
+            const amount = Number(value) || 0;
+            return `${amount > 0 ? '+' : amount < 0 ? '-' : ''}${formatGold(Math.abs(amount))}`;
+        }
 
-            // Alignement : BLUE à droite, RED à gauche
-            let alignClass = id === "blue" ? "align-right" : "align-left";
-
-            // Texte inversé : BLUE (total) vs (total) RED
-            let texttotal;
-            if (id === "blue") {
-                texttotal = `${id.toUpperCase()} (${total})`;
-            } else {
-                texttotal = `(${total}) ${id.toUpperCase()}`;
-            }
-
-            let html = `<h2 class="team-header ${colorClass} ${alignClass}">${texttotal}</h2>`;
-            team.forEach(p => {
-                const championIconHtml = p.champion_icon
-                    ? `<span class="champion-icon-frame"><img src="${p.champion_icon}" alt="" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span class="champion-icon-placeholder" role="img" aria-label="Icône du champion indisponible" hidden>?</span></span>`
-                    : `<span class="champion-icon-frame champion-icon-placeholder" role="img" aria-label="Icône du champion indisponible">?</span>`;
-                let spellsHtml = p.spells.map(sp => {
-                    const rem = getRemaining(p.name, sp);
-                    return `<div class="spell-row">${sp} <span class="timer">${rem}</span> <button onclick="startTimer('${p.name}','${sp}')">Start</button></div>`;
-                }).join('');
-                html += `
+        function renderPlayer(p){
+            const championIconHtml = p.champion_icon
+                ? `<span class="champion-icon-frame"><img src="${p.champion_icon}" alt="" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span class="champion-icon-placeholder" role="img" aria-label="Icône du champion indisponible" hidden>?</span></span>`
+                : `<span class="champion-icon-frame champion-icon-placeholder" role="img" aria-label="Icône du champion indisponible">?</span>`;
+            const spellsHtml = p.spells.map(sp => {
+                const rem = getRemaining(p.name, sp.name);
+                const catalogImage = monitoringSummonerSpellCatalog
+                    && (monitoringSummonerSpellCatalog.byId[sp.id]
+                        || monitoringSummonerSpellCatalog.byName[normalizeMonitoringSpellName(sp.name)]);
+                const spellIconUrl = catalogImage
+                    ? `https://ddragon.leagueoflegends.com/cdn/${encodeURIComponent(data.spell_version)}/img/spell/${encodeURIComponent(catalogImage)}`
+                    : sp.icon;
+                const spellIcon = spellIconUrl
+                    ? `<img class="spell-icon" src="${spellIconUrl}" alt="${sp.name}" title="${sp.name}" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span class="spell-icon-fallback" hidden>${sp.name}</span>`
+                    : `<span>${sp.name}</span>`;
+                return `<div class="spell-row">${spellIcon}<span class="timer">${rem}</span><button onclick="startTimer('${p.name}','${sp.name}')">Start</button></div>`;
+            }).join('');
+            return `
                 <div class="player">
                     <div class="player-heading">${championIconHtml}<span>${p.name}</span></div>
-                    <div class="gold">${p.gold} gold</div>
-                    ${spellsHtml}
+                    <div class="gold">${formatGold(p.gold)} gold</div>
+                    <div class="spell-list">${spellsHtml}</div>
                 </div>`;
+        }
+
+        function render(id, team, total){
+            let alignClass = id === "blue" ? "align-right" : "align-left";
+            let html = `<h2 class="team-header ${alignClass}" style="grid-column:${id === "blue" ? 1 : 3};grid-row:1">${id.toUpperCase()} <span class="team-total">(${formatGold(total)} gold)</span></h2>`;
+            team.forEach((p, index) => {
+                html += renderPlayer(p).replace(
+                    '<div class="player">',
+                    `<div class="player" style="grid-column:${id === "blue" ? 1 : 3};grid-row:${index + 2}">`
+                );
             });
             document.getElementById(id).innerHTML = html;
         }
+        const monitoring = document.getElementById("monitoring");
+        const roleDiffs = document.getElementById("role-diffs");
+        monitoring.classList.toggle("has-matchups", data.roles_mirrored);
+        roleDiffs.innerHTML = data.roles_mirrored
+            ? `<div class="role-diff-heading" style="grid-column:2;grid-row:1">Diff</div>${data.role_diffs.map((entry, index) => {
+                const state = entry.diff > 0 ? "ahead" : entry.diff < 0 ? "behind" : "";
+                return `<div class="role-gold-diff ${state}" style="grid-column:2;grid-row:${index + 2}"><span class="role-name">${entry.role.toUpperCase()}</span><strong>${formatGoldDiff(entry.diff)}</strong></div>`;
+            }).join('')}`
+            : "";
         render("blue", data.blue, data.blue_total);
         render("red", data.red, data.red_total);
     } catch(e) {}
@@ -1545,6 +1630,49 @@ async function toggleTFTFavorite(category, itemId, heart){
 # ROUTES
 # =========================================================
 MONITORING_ROLE_ORDER = ("top", "jungle", "mid", "adc", "support")
+_MONITORING_SPELL_IMAGES = {
+    1: "SummonerBoost.png",
+    3: "SummonerExhaust.png",
+    4: "SummonerFlash.png",
+    6: "SummonerHaste.png",
+    7: "SummonerHeal.png",
+    11: "SummonerSmite.png",
+    12: "SummonerTeleport.png",
+    13: "SummonerMana.png",
+    14: "SummonerDot.png",
+    21: "SummonerBarrier.png",
+    32: "SummonerSnowball.png",
+}
+_MONITORING_SPELL_IDS_BY_NAME = {
+    "barriere": 21,
+    "barrier": 21,
+    "chatiment": 11,
+    "clarte": 13,
+    "clarity": 13,
+    "cleanse": 1,
+    "dot": 14,
+    "epuisement": 3,
+    "exhaust": 3,
+    "fatigue": 3,
+    "fantome": 6,
+    "flash": 4,
+    "ghost": 6,
+    "heal": 7,
+    "haste": 6,
+    "ignite": 14,
+    "mark": 32,
+    "mana": 13,
+    "marque": 32,
+    "boost": 1,
+    "purification": 1,
+    "sauteclair": 4,
+    "soins": 7,
+    "snowball": 32,
+    "smite": 11,
+    "teleport": 12,
+    "teleportation": 12,
+    "embrasement": 14,
+}
 
 
 def _normalize_monitoring_role(role):
@@ -1591,6 +1719,50 @@ def _monitoring_champion_icon(player):
     return None
 
 
+def _monitoring_spell_id(spell):
+    spell_id = spell.get("id")
+    try:
+        numeric_id = int(spell_id)
+    except (TypeError, ValueError):
+        numeric_id = None
+    if numeric_id in _MONITORING_SPELL_IMAGES:
+        return numeric_id
+
+    for field in ("displayName", "rawDisplayName"):
+        normalized_name = "".join(
+            character
+            for character in unicodedata.normalize(
+                "NFKD",
+                str(spell.get(field) or "").casefold(),
+            )
+            if character.isalnum()
+        )
+        spell_id = _MONITORING_SPELL_IDS_BY_NAME.get(normalized_name)
+        if spell_id is None:
+            spell_id = next(
+                (
+                    candidate_id
+                    for alias, candidate_id in _MONITORING_SPELL_IDS_BY_NAME.items()
+                    if alias in normalized_name
+                ),
+                None,
+            )
+        if spell_id is not None:
+            return spell_id
+    return None
+
+
+def _monitoring_spell_icon(spell):
+    image = _MONITORING_SPELL_IMAGES.get(_monitoring_spell_id(spell))
+    if image is None:
+        return None
+
+    return (
+        f"https://ddragon.leagueoflegends.com/cdn/{MASTERY_DD_VERSION}"
+        f"/img/spell/{image}"
+    )
+
+
 def _order_monitoring_teams(blue, red):
     expected_roles = set(MONITORING_ROLE_ORDER)
     if any(
@@ -1598,11 +1770,12 @@ def _order_monitoring_teams(blue, red):
         or {player["role"] for player in team} != expected_roles
         for team in (blue, red)
     ):
-        return
+        return False
 
     role_order = {role: index for index, role in enumerate(MONITORING_ROLE_ORDER)}
     blue.sort(key=lambda player: role_order[player["role"]])
     red.sort(key=lambda player: role_order[player["role"]])
+    return True
 
 
 def get_game_data():
@@ -1611,20 +1784,25 @@ def get_game_data():
         data = r.json()
 
         active_name = data["activePlayer"]["summonerName"]
-        active_gold = data["activePlayer"]["currentGold"]
 
         blue = []; red = []; bt = rt = 0
+        active_team = None
 
         for p in data["allPlayers"]:
             name = p["summonerName"]
             items_value = sum(it["price"] * it["count"] for it in p["items"])
-            gold = items_value + active_gold if name == active_name else items_value
+            gold = items_value
 
             spells = []
             ss = p.get("summonerSpells", {})
             for k in ["summonerSpellOne", "summonerSpellTwo"]:
                 if k in ss:
-                    spells.append(ss[k].get("displayName", "?"))
+                    spell = ss[k]
+                    spells.append({
+                        "name": spell.get("displayName", "?"),
+                        "id": _monitoring_spell_id(spell),
+                        "icon": _monitoring_spell_icon(spell),
+                    })
 
             role = _normalize_monitoring_role(p.get("position") or p.get("role"))
             player = {
@@ -1637,17 +1815,42 @@ def get_game_data():
 
             if p["team"] == "ORDER":
                 blue.append(player); bt += gold
+                if name == active_name:
+                    active_team = "blue"
             else:
                 red.append(player); rt += gold
+                if name == active_name:
+                    active_team = "red"
 
-        _order_monitoring_teams(blue, red)
+        roles_mirrored = _order_monitoring_teams(blue, red)
+        if active_team is None:
+            raise ValueError("Joueur actif introuvable dans les équipes")
+
+        role_diffs = []
+        if roles_mirrored:
+            for blue_player, red_player in zip(blue, red):
+                blue_diff = blue_player["gold"] - red_player["gold"]
+                role_diffs.append({
+                    "role": blue_player["role"],
+                    "diff": int(blue_diff if active_team == "blue" else -blue_diff),
+                })
+
         return {
             "blue": blue, "red": red,
             "blue_total": int(bt), "red_total": int(rt),
-            "diff": int(bt - rt)
+            "active_team": active_team,
+            "diff": int(bt - rt if active_team == "blue" else rt - bt),
+            "spell_version": MASTERY_DD_VERSION,
+            "roles_mirrored": roles_mirrored,
+            "role_diffs": role_diffs,
         }
     except:
-        return {"blue":[],"red":[],"blue_total":0,"red_total":0,"diff":0}
+        return {
+            "blue": [], "red": [], "blue_total": 0, "red_total": 0,
+            "active_team": None, "diff": 0,
+            "spell_version": MASTERY_DD_VERSION,
+            "roles_mirrored": False, "role_diffs": [],
+        }
 
 @app.route("/")
 def index():
@@ -1799,6 +2002,44 @@ def history_games():
     response.headers["Cache-Control"] = "no-store"
     return response
 
+@app.route("/history/api/games/<int:history_id>/repair", methods=["POST"])
+def history_repair_game(history_id):
+    try:
+        repair_result = repair_history_game(
+            history_id,
+            account_key=request.args.get("account"),
+        )
+    except LookupError as error:
+        return jsonify({"error": str(error)}), 404
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+    except (OSError, sqlite3.Error, TypeError) as error:
+        return jsonify({"error": f"Impossible de recalculer cette partie : {error}"}), 500
+    message = "Partie recalculée à partir de sa copie locale."
+    if not repair_result["mastery_points_available"]:
+        message += " Gain de maîtrise indisponible dans la copie locale."
+    if not repair_result["account_xp_available"]:
+        message += " XP du compte indisponible dans la copie locale."
+    rank_enrichment_queued = False
+    try:
+        start_match_rank_capture(
+            request.args.get("account"),
+            repair_result["game_id"],
+            rank_source="current",
+        )
+    except RiotRankError as error:
+        message += f" Enrichissement des identifiants et rangs impossible : {error}"
+    else:
+        rank_enrichment_queued = True
+        message += " Enrichissement des liens DPM et des rangs planifié."
+    response = jsonify({
+        **repair_result,
+        "rank_enrichment_queued": rank_enrichment_queued,
+        "message": message,
+    })
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
 @app.route("/history/api/stats")
 def history_stats():
     try:
@@ -1864,9 +2105,19 @@ def history_import_lcu():
         imported = import_lcu_match_history(records, account)
     except (OSError, sqlite3.Error, ValueError, TypeError) as error:
         return jsonify({"error": f"Impossible d’importer l’historique du client LoL : {error}"}), 500
+    enrichment_error = None
+    if records:
+        try:
+            start_current_rank_enrichment(
+                account_key=str(account["summonerId"]),
+                game_ids=[record["gameId"] for record in records if record.get("gameId")],
+            )
+        except RiotRankError as error:
+            enrichment_error = str(error)
     response = jsonify({
         "account_key": str(account["summonerId"]),
         "fetched": len(records),
+        "enrichment_error": enrichment_error,
         **imported,
     })
     response.headers["Cache-Control"] = "no-store"

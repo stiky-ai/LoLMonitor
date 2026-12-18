@@ -25,7 +25,7 @@ Des versions autonomes de **LoLMastery**, **ChampSelectPull**, **LoLRandomSkin**
 
 - **HUD LoL dans le navigateur** : suivi en direct des équipes, estimation de l'or à partir des objets, différence d'or et minuteurs de sorts.
 - **Maîtrises** : consultation des maîtrises du compte connecté, actualisation automatique à la fin d'une partie LoL et bouton d'actualisation manuelle. Pendant la sélection, les champions alliés choisis et ceux disponibles sur le banc ARAM sont signalés dans la liste.
-- **Historique LoL** : sauvegarde locale des nouvelles parties détectées par le client et prise en charge des imports ponctuels OP.GG ou de l’historique LCU avec leur provenance, filtres par mode/période, tableau des joueurs, builds (avec icônes des augmentations quand disponibles), rangs par joueur et moyennes d’équipe/de partie si l’API Riot est configurée, dégâts proportionnels au maximum, DPM et statistiques avancées. Les deltas LP et de maîtrise ne sont affichés que s'ils sont vérifiables.
+- **Historique LoL** : sauvegarde locale des nouvelles parties détectées par le client et prise en charge des imports ponctuels OP.GG ou de l’historique LCU avec leur provenance, filtres par mode/période, tableau des joueurs, builds (avec icônes des augmentations quand disponibles), rangs par joueur et moyennes d’équipe/de partie si disponibles, liens DPM, dégâts proportionnels au maximum et statistiques avancées. Les deltas LP et de maîtrise ne sont affichés que s'ils sont vérifiables.
 - **ChampSelectPull** : pool configurable par poste avec icônes LoL; choisir une suggestion ajoute immédiatement le champion. Les réglages de poste de chaque carte sont repliés par défaut et s’ouvrent avec le chevron. ARAM est activé par défaut mais ignoré par les filtres au départ. Le bouton **ALL** réinitialise les filtres; clic gauche filtre sur un seul poste, clic molette ajoute ou retire des postes en OU, clic droit exclut un poste. Tri alphabétique ou par maîtrise; les champions bannis/verrouillés sont grisés et les favoris ARAM portent un cœur dans Maîtrise.
 - **Préférences LoL** : bibliothèque de skins et favoris, avec sélection automatique de skins et de sorts d'invocateur pendant la sélection des champions.
 - **Icônes d'invocateur** : préférences d'icône par défaut ou par champion.
@@ -51,15 +51,15 @@ LoLMonitor fonctionne sans fenêtre de terminal. Les journaux sont conservés lo
 - Le client Riot doit être ouvert et connecté pour les fonctions qui lisent ou appliquent des sélections via la LCU.
 - Une connexion Internet est utilisée pour récupérer les noms, versions et images publiques de **Data Dragon**. Sans réseau, certaines images ou informations peuvent manquer.
 - Les icônes d’augmentations de l’Historique proviennent également du catalogue public CommunityDragon; elles restent facultatives et ne bloquent pas l’affichage des parties.
-- La récupération des rangs des joueurs est facultative et nécessite une clé Riot Developer dans les réglages de l’Historique; voir [Configurer les rangs de l’Historique](#configurer-les-rangs-de-lhistorique).
+- Les rangs sont recherchés via le client LoL ; une clé Riot Developer facultative peut servir de secours. Voir [Configurer les rangs de l’Historique](#configurer-les-rangs-de-lhistorique).
 - Le HUD, les maîtrises, ChampSelectPull autonome et le client utilisent des ports locaux fixes (HUD : `5000`; maîtrises : `5001`; ChampSelectPull : `5002`; API de données de partie : `2999`). Si l'un des ports des applications est déjà occupé, son serveur ne pourra pas démarrer.
 
 ### Configurer les rangs de l’Historique
 
-1. Connectez-vous sur le [portail Riot Developer](https://developer.riotgames.com/) avec votre compte Riot et récupérez une clé API de développement depuis le tableau de bord. Pour un usage personnel régulier, consultez les conditions et le processus de validation des produits Riot dans ce portail. Une clé de développement peut expirer; si LoLMonitor signale qu’elle est invalide, renouvelez-la dans le portail.
-2. Dans le HUD, ouvrez **Historique** puis **Classements des joueurs · configuration Riot**. Choisissez la région de plateforme de votre compte (par exemple **EUW1**), collez la clé dans le champ masqué et cliquez sur **Tester et enregistrer**.
-3. Pour compléter les parties déjà importées, cliquez sur **Compléter les anciennes parties · rang actuel**. Les données récupérées après coup sont indiquées comme **actuel**; elles ne représentent pas nécessairement le rang du joueur à la date de la partie. Les nouvelles parties sont relevées après leur fin.
-4. Pour supprimer la clé locale, utilisez **Effacer la clé**. Sans clé valide ou en cas de limite réseau, les rangs restent indisponibles, sans bloquer l’enregistrement ni l’affichage des parties.
+1. Connectez le client LoL. Les identités et rangs des parties EOG et des imports client sont complétés en arrière-plan lorsque les données sont disponibles ; les liens DPM nécessitent un Riot ID complet.
+2. Pour compléter les anciennes parties, ouvrez **Historique** puis **Classements des joueurs · client et API Riot** et cliquez sur **Compléter les anciennes parties · rang actuel**. Le recalcul d'une partie reste aussi disponible. Les rangs récupérés après coup sont indiqués comme **actuels** et peuvent différer de ceux à la date de la partie.
+3. En secours facultatif, configurez une clé depuis le [portail Riot Developer](https://developer.riotgames.com/) : choisissez la région, collez la clé et cliquez sur **Tester et enregistrer**. Une clé de développement expire après 24 h ; les clés personnelles ou de production nécessitent un enregistrement conforme aux conditions Riot.
+4. **Effacer la clé** supprime le secours API. Si aucune source ne répond, les données restent indisponibles sans bloquer l’historique. La LCU n'est pas une API stable et peut changer.
 
 La clé n’est jamais renvoyée à la page web ni ajoutée aux journaux. Depuis les sources, elle est conservée dans `riot_api_key.json` à la racine du projet, fichier ignoré par Git. Dans l’exécutable Windows, elle est conservée dans `%LOCALAPPDATA%\LoLMonitor\riot_api_key.json`. N’envoyez ni ne partagez ce fichier.
 
@@ -120,7 +120,7 @@ Le mode par défaut (sans argument) démarre le HUD, le randomizer LoL et le ran
 - Le choix de démarrage Windows est enregistré pour l'utilisateur actuel; il peut être modifié dans le menu de l'icône. Les journaux restent sur le PC, sont limités en taille et accessibles en direct depuis cette icône.
 - Le pool ChampSelectPull et ses postes sont enregistrés localement dans `champselect_pull_prefs.json`, dans le répertoire de travail. Cette configuration est partagée entre le HUD et l'application autonome, conservée entre les connexions et non incluse dans l'archive.
 - L'Historique conserve les parties détectées par le client et les parties importées ponctuellement depuis OP.GG ou l’historique LCU dans `%LOCALAPPDATA%\LoLMonitor\match_history.sqlite3`; leur provenance est indiquée. Les parties et statistiques des joueurs restent sur cet appareil. Les champs absents de la source restent indisponibles; LP et maîtrise ne sont affichés que s'ils sont confirmés. Supprime ce fichier si tu veux effacer l'historique.
-- Si la clé Riot est configurée, les identifiants Riot des joueurs sont envoyés à l’API officielle de Riot pour récupérer leurs classements actuels. La clé reste locale (fichier `riot_api_key.json`, ignoré par Git dans les sources, ou `%LOCALAPPDATA%\LoLMonitor\riot_api_key.json` dans l’exécutable). Les rangs récupérés après coup sont marqués comme actuels; les instantanés des nouvelles parties sont enregistrés après le match.
+- Si nécessaire et si la clé Riot est configurée, les identifiants Riot des joueurs sont envoyés à l’API officielle Riot pour compléter les données indisponibles via le client. La clé reste locale (fichier `riot_api_key.json`, ignoré par Git dans les sources, ou `%LOCALAPPDATA%\LoLMonitor\riot_api_key.json` dans l’exécutable). Les rangs récupérés après coup sont marqués comme actuels; les instantanés des nouvelles parties sont enregistrés après le match.
 - LoLMastery conserve jusqu’à 50 gains réels de maîtrise dans `%LOCALAPPDATA%\LoLMonitor\mastery_gain_samples.json` afin de calibrer une estimation médiane après trois gains. Les gains estimés sont marqués comme provisoires; ils ne changent ni niveau ni jetons et sont remplacés si le client fournit ensuite une valeur réelle.
 - Fermez l'application si vous ne souhaitez plus qu'elle interroge le client local.
 
@@ -204,15 +204,15 @@ LoLMonitor runs without a terminal window. Logs are stored locally under `%LOCAL
 - The Riot Client must be open and signed in for features that read or apply selections through the LCU.
 - An Internet connection is used to retrieve public **Data Dragon** names, versions, and images. Some images or information may be missing while offline.
 - Match-history augment icons also use CommunityDragon's public catalog and are optional; they do not prevent match data from being displayed.
-- Match ranks are optional and require a Riot Developer API key; see [Configuring match-history ranks](#configuring-match-history-ranks).
+- Match ranks use the local client when available; an optional Riot Developer API key can be used as a fallback. See [Configuring match-history ranks](#configuring-match-history-ranks).
 - The HUD, masteries, standalone ChampSelectPull, and client use fixed local ports (HUD: `5000`; masteries: `5001`; ChampSelectPull: `5002`; in-game data API: `2999`). If an app port is already in use, its server cannot start.
 
 ### Configuring match-history ranks
 
-1. Sign in to the [Riot Developer Portal](https://developer.riotgames.com/) with your Riot account and obtain a development API key from the dashboard. For regular personal use, review Riot's product-registration and approval requirements there. Development keys can expire; renew the key in the portal if LoLMonitor reports it as invalid.
-2. In the HUD, open **History** → **Player ranks · Riot setup**. Select the account's platform region (for example **EUW1**), paste the key into the masked field, then select **Test and save**.
-3. To fill in imported matches, select **Fill older matches · current rank**. Ranks retrieved after a match are marked **current** and may differ from the rank at match time. New matches are captured after they end.
-4. Use **Clear key** to remove the local key. Missing/invalid keys or API limits leave rank fields unavailable without blocking match history.
+1. Sign in to the LoL client. Identities and ranks for end-of-game and client imports are filled in the background when available; DPM links require a complete Riot ID.
+2. Use **Fill older matches · current rank** to complete older games, or recalculate an individual game. Ranks retrieved later are marked **current** and may differ from the rank at match time.
+3. Optionally configure a key from the [Riot Developer Portal](https://developer.riotgames.com/) as a fallback. Development keys expire after 24 hours; personal and production keys require registration and compliance with Riot's terms.
+4. Use **Clear key** to remove the fallback. Data remains unavailable if no source can provide it. The unsupported LCU may change.
 
 The key is never returned to the browser or written to logs. When running from source, it is stored in the Git-ignored `riot_api_key.json` file in the project root. In the Windows executable, it is stored under `%LOCALAPPDATA%\LoLMonitor\riot_api_key.json`. Do not share this file.
 
@@ -272,7 +272,7 @@ With no argument, the default mode starts the HUD, masteries, League randomizer,
 - The Windows startup choice is stored for the current user and can be changed from the tray icon menu. Logs remain on the PC, have a size limit, and are available live from that icon.
 - The ChampSelectPull champion pool and positions are stored locally in `champselect_pull_prefs.json` in the working directory. This file is shared by the HUD and standalone app, persists between connections, and is not included in the release archive.
 - Match history stores only new League matches in `%LOCALAPPDATA%\LoLMonitor\match_history.sqlite3`; match and player statistics stay on this device. Available fields vary by mode; LP and mastery changes remain unavailable when they cannot be confirmed. Delete this file to erase the history.
-- When a Riot key is configured, player Riot identifiers are sent to Riot's official API to retrieve current ranked entries. The key stays local in `riot_api_key.json` (Git-ignored when running from source) or `%LOCALAPPDATA%\LoLMonitor\riot_api_key.json` (Windows executable). Ranks retrieved after the match are marked current; new-match snapshots are saved after the game ends.
+- When needed and a Riot key is configured, player identifiers are sent to Riot's official API to supplement data unavailable from the client. The key stays local in `riot_api_key.json` (Git-ignored when running from source) or `%LOCALAPPDATA%\LoLMonitor\riot_api_key.json` (Windows executable). Ranks retrieved after the match are marked current; new-match snapshots are saved after the game ends.
 - LoLMastery stores up to 50 real mastery gains in `%LOCALAPPDATA%\LoLMonitor\mastery_gain_samples.json` to calibrate a median estimate after three gains. Estimates are marked provisional; they do not change level or tokens and are replaced if the client later provides a real value.
 - Close the app if you no longer want it to query the local client.
 
