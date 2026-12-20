@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import tempfile
 import unittest
@@ -217,6 +218,21 @@ class UpdateServiceTests(unittest.TestCase):
         process.assert_called_once()
         timer_factory.assert_called_once()
         self.assertEqual(update_service._STATUS["state"], "installing")
+
+    def test_generated_helper_waits_on_process_handle_without_pid_race(self):
+        with patch.object(update_service.shutil, "which", return_value="powershell.exe"):
+            command = update_service._build_update_command(
+                123,
+                Path(r"C:\temp\LoLMonitor-1.0.8.exe"),
+                Path(r"C:\temp\release.download"),
+                Path(r"C:\app\LoLMonitor.exe"),
+                "1.0.8",
+            )
+        script = base64.b64decode(command[-1]).decode("utf-16le")
+
+        self.assertIn("$parentProcess = Get-Process -Id $parentId", script)
+        self.assertIn("$parentProcess.WaitForExit(180000)", script)
+        self.assertNotIn("Wait-Process -Id $parentId", script)
 
     def test_update_check_route_rejects_source_mode(self):
         app = Flask(__name__)

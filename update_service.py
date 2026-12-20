@@ -393,8 +393,9 @@ function Write-UpdateStatus($state, $message) {{
 }}
 
 try {{
-    if (Get-Process -Id $parentId -ErrorAction SilentlyContinue) {{
-        Wait-Process -Id $parentId -Timeout 180
+    $parentProcess = Get-Process -Id $parentId -ErrorAction SilentlyContinue
+    if ($null -ne $parentProcess -and -not $parentProcess.WaitForExit(180000)) {{
+        throw "L'application n'a pas terminé son arrêt dans le délai imparti."
     }}
     Copy-Item -LiteralPath $stagedExe -Destination $nextExe -Force
     if (Test-Path -LiteralPath $backupExe) {{
