@@ -2,8 +2,10 @@ import json
 import os
 import tempfile
 
+from app_data import get_preference_file
 
-CHAMPSELECT_PULL_PREFS_FILE = "champselect_pull_prefs.json"
+
+CHAMPSELECT_PULL_PREFS_FILE = get_preference_file("champselect_pull_prefs.json")
 CHAMPSELECT_ROLES = ("TOP", "MID", "JGL", "ADC", "SUPP")
 ARAM_ROLE = "ARAM"
 ALL_ROLE = "ALL"

@@ -3,6 +3,7 @@ import webbrowser
 
 from flask import Flask, jsonify, render_template_string
 from champselect_pull_service import add_pull_favorite_flags
+from update_service import render_update_widget, update_blueprint
 
 from mastery_service import (
     get_champion_select_pool,
@@ -14,6 +15,7 @@ from mastery_service import (
 
 
 app = Flask(__name__)
+app.register_blueprint(update_blueprint)
 CHAMP_NAMES, CHAMP_IMAGES, DD_VERSION = load_champion_catalog()
 
 MASTERY_HTML = """
@@ -139,6 +141,7 @@ MASTERY_HTML = """
                 <h1>LoLMastery</h1>
                 <p class="intro">Suivez la progression des maîtrises du compte actuellement connecté au client Riot.</p>
             </div>
+            {{ update_widget|safe }}
         </header>
         <div class="toolbar" aria-label="Filtres et réglages des maîtrises">
             <div class="toolbar-primary">
@@ -664,7 +667,10 @@ MASTERY_HTML = """
 
 @app.route("/")
 def index():
-    return render_template_string(MASTERY_HTML)
+    return render_template_string(
+        MASTERY_HTML,
+        update_widget=render_update_widget("LoLMastery"),
+    )
 
 
 @app.route("/mastery")

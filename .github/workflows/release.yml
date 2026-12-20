@@ -63,6 +63,15 @@ jobs:
             throw "Unsupported release tag: $tag"
           }
 
+          $version = $Matches.version
+          if ($version -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$') {
+            throw "Unsupported release version: $version"
+          }
+          @(
+            "PRODUCT = '$product'",
+            "VERSION = '$version'"
+          ) | Set-Content -Path "release_info.py" -Encoding ascii
+
           $outputDir = "dist\$product"
           $buildDir = "build\pyinstaller\$product"
           New-Item -ItemType Directory -Force -Path $outputDir, $buildDir | Out-Null
@@ -105,13 +114,15 @@ jobs:
               "3. Fermez la fenêtre pour arrêter l'application."
             )
             if ($product -eq "LoLMastery") {
-              $readmeLines += @("", "Ouvrez http://127.0.0.1:5001 dans votre navigateur. Le client Riot doit être ouvert et connecté pour charger les maîtrises.")
+              $readmeLines += @("", "Ouvrez http://127.0.0.1:5001 dans votre navigateur. Le client Riot doit être ouvert et connecté pour charger les maîtrises. Les favoris ChampSelectPull sont lus dans ``%LOCALAPPDATA%\LoLMonitor\champselect_pull_prefs.json``.")
+              $readmeLines += @("", "Le bouton en haut à droite de l'interface vérifie et installe la dernière release LoLMastery, puis redémarre l'application.")
             } elseif ($product -eq "ChampSelectPull") {
-              $readmeLines += @("", "Ouvrez http://127.0.0.1:5002 dans votre navigateur. Le fichier ``champselect_pull_prefs.json`` conserve votre pool localement. Le client Riot doit être ouvert et connecté pour afficher les bans et champions verrouillés.")
+              $readmeLines += @("", "Ouvrez http://127.0.0.1:5002 dans votre navigateur. Le pool est conservé dans ``%LOCALAPPDATA%\LoLMonitor\champselect_pull_prefs.json``. Les anciens fichiers du répertoire courant ou de l’exécutable sont importés au premier lancement, sans écrasement. Le client Riot doit être ouvert et connecté pour afficher les bans et champions verrouillés.")
+              $readmeLines += @("", "Le bouton en haut à droite de l'interface vérifie et installe la dernière release ChampSelectPull, puis redémarre l'application.")
             } elseif ($product -eq "LoLRandomSkin") {
-              $readmeLines += @("", "La sélection automatique LoL s'exécute pendant la sélection des champions. Les préférences sont conservées dans ``skin_prefs.json`` dans le répertoire de travail de l'application.")
+              $readmeLines += @("", "La sélection automatique LoL s'exécute pendant la sélection des champions. Les préférences sont conservées dans ``%LOCALAPPDATA%\LoLMonitor\skin_prefs.json``.")
             } elseif ($product -eq "TFTRandomSkin") {
-              $readmeLines += @("", "La sélection automatique TFT s'exécute dans les salons TFT. Les préférences sont conservées dans ``tft_prefs.json`` dans le répertoire de travail de l'application.")
+              $readmeLines += @("", "La sélection automatique TFT s'exécute dans les salons TFT. Les préférences sont conservées dans ``%LOCALAPPDATA%\LoLMonitor\tft_prefs.json``.")
             }
             $readmeLines += @("", "LoLMonitor est un projet communautaire non officiel, sans affiliation ni approbation de Riot Games.")
             $readmeLines | Set-Content -Path "$outputDir\README.md" -Encoding utf8

@@ -12,10 +12,12 @@ import urllib3
 import json
 from threading import Thread
 
+from app_data import get_preference_file
+
 urllib3.disable_warnings()
 
 POLL_INTERVAL = 2.0
-PREFS_FILE = "tft_prefs.json"
+PREFS_FILE = get_preference_file("tft_prefs.json")
 LOCKFILE_CANDIDATES = [
     r"C:\Riot Games\League of Legends\lockfile",
     os.path.expanduser(r"~\AppData\Local\Riot Games\League of Legends\lockfile"),

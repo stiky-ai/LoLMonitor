@@ -4,6 +4,7 @@
 # =========================================================
 
 from flask import Flask, jsonify, render_template_string, request
+from app_data import get_preference_file
 import requests
 import urllib3
 import json
@@ -45,14 +46,16 @@ from riot_rank_service import (
     start_match_rank_capture,
 )
 from match_history_view import HISTORY_HTML
+from update_service import render_update_widget, update_blueprint
 
 urllib3.disable_warnings()
 
 app = Flask(__name__)
 app.register_blueprint(champselect_pull_bp, url_prefix="/champselect-pull")
+app.register_blueprint(update_blueprint)
 
-LOL_PREFS_FILE = "skin_prefs.json"
-TFT_PREFS_FILE = "tft_prefs.json"
+LOL_PREFS_FILE = get_preference_file("skin_prefs.json")
+TFT_PREFS_FILE = get_preference_file("tft_prefs.json")
 
 CHAMP_NAMES = {}
 DD_VERSION = "latest"
@@ -326,6 +329,7 @@ button:focus-visible,input:focus-visible,select:focus-visible {outline:2px solid
 </head>
 <body>
 <div class="header">
+    {{ update_widget|safe }}
     <h1>LoL/TFT HUD</h1>
     <div class="automation-controls" aria-label="Automatismes">
         <label class="automation-control" for="lol-automation">
@@ -350,8 +354,8 @@ button:focus-visible,input:focus-visible,select:focus-visible {outline:2px solid
         <button id="monitoring-nav" class="nav-btn active" onclick="showSection('monitoring', this)">Monitoring Game</button>
         <button id="history-nav" class="nav-btn" onclick="showSection('history-settings', this)">Historique</button>
         <button class="nav-btn" onclick="showSection('lol-settings', this)">LoL Skins</button>
-        <button class="nav-btn" onclick="showSection('mastery-settings', this)">Maîtrise</button>
-        <button class="nav-btn" onclick="showSection('champselect-pull-settings', this)">ChampSelectPull</button>
+        <button id="mastery-nav" class="nav-btn" onclick="showSection('mastery-settings', this)">Maîtrise</button>
+        <button id="champselect-pull-nav" class="nav-btn" onclick="showSection('champselect-pull-settings', this)">ChampSelectPull</button>
         <button class="nav-btn" onclick="showSection('tft-settings', this)">TFT Random</button>
     </div>
 </div>
@@ -564,6 +568,58 @@ async function fetchGameflowPhase() {
     if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
     if (typeof data.phase !== "string") throw new Error("État de partie LoL invalide.");
     return data.phase;
+}
+
+async function fetchChampionSelectPool() {
+    const response = await fetch("/champion-select-pool", {cache: "no-store"});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+    if (typeof data.available !== "boolean"
+        || typeof data.isAram !== "boolean"
+        || typeof data.isDraftQueue !== "boolean") {
+        throw new Error("État de sélection de champions LoL invalide.");
+    }
+    return data;
+}
+
+let championSelectNavigationPollInProgress = false;
+let championSelectWasAvailable = false;
+let lastChampionSelectNavigationError = "";
+
+async function pollChampionSelectNavigation() {
+    if (championSelectNavigationPollInProgress) return;
+    championSelectNavigationPollInProgress = true;
+    try {
+        const selection = await fetchChampionSelectPool();
+        const enteredChampionSelect = selection.available && !championSelectWasAvailable;
+        championSelectWasAvailable = selection.available;
+        if (!selection.available) {
+            if (document.getElementById("game-navigation-status").textContent === lastChampionSelectNavigationError) {
+                setGameNavigationStatus("");
+            }
+            lastChampionSelectNavigationError = "";
+            return;
+        }
+
+        if (enteredChampionSelect && selection.isAram) {
+            showSection("mastery-settings", document.getElementById("mastery-nav"));
+        } else if (enteredChampionSelect && selection.isDraftQueue) {
+            showSection("champselect-pull-settings", document.getElementById("champselect-pull-nav"));
+        }
+        if (document.getElementById("game-navigation-status").textContent === lastChampionSelectNavigationError) {
+            setGameNavigationStatus("");
+        }
+        lastChampionSelectNavigationError = "";
+    } catch (error) {
+        const message = `Détection automatique de la sélection indisponible : ${error.message}`;
+        setGameNavigationStatus(message, true);
+        if (lastChampionSelectNavigationError !== message) {
+            console.error("Erreur de navigation automatique de sélection :", error);
+            lastChampionSelectNavigationError = message;
+        }
+    } finally {
+        championSelectNavigationPollInProgress = false;
+    }
 }
 
 async function fetchHistoryCollectorStatus() {
@@ -878,6 +934,8 @@ setInterval(updateHUD, 1500);
 updateHUD();
 setInterval(pollGameNavigation, 3000);
 pollGameNavigation();
+setInterval(pollChampionSelectNavigation, 2000);
+pollChampionSelectNavigation();
 loadAutomationStates();
 
 // LoL Skins
@@ -1854,7 +1912,10 @@ def get_game_data():
 
 @app.route("/")
 def index():
-    return render_template_string(MAIN_HTML)
+    return render_template_string(
+        MAIN_HTML,
+        update_widget=render_update_widget("LoLMonitor"),
+    )
 
 @app.route("/data")
 def data():
@@ -1862,7 +1923,10 @@ def data():
 
 @app.route("/mastery-panel")
 def mastery_panel():
-    return MASTERY_HTML
+    return render_template_string(
+        MASTERY_HTML,
+        update_widget=render_update_widget("LoLMastery"),
+    )
 
 @app.route("/mastery")
 def mastery_data():

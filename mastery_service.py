@@ -292,6 +292,7 @@ def get_champion_select_pool():
         return {
             "available": False,
             "isAram": False,
+            "isDraftQueue": False,
             "selectedChampionIds": [],
             "benchChampionIds": [],
         }, 200
@@ -335,13 +336,17 @@ def get_champion_select_pool():
     game_type_config = session.get("gameTypeConfig")
     game_mode = game_type_config.get("gameMode") if isinstance(game_type_config, dict) else None
     queue_id = game_type_config.get("queueId") if isinstance(game_type_config, dict) else None
-    is_aram = bool(bench_champion_ids) or (
-        isinstance(game_mode, str) and game_mode.strip().upper() == "ARAM"
-    ) or (isinstance(queue_id, int) and not isinstance(queue_id, bool) and queue_id == 450)
+    is_aram_mode = isinstance(game_mode, str) and game_mode.strip().upper().startswith("ARAM")
+    is_known_queue = isinstance(queue_id, int) and not isinstance(queue_id, bool)
+    is_aram = bool(bench_champion_ids) or is_aram_mode or (
+        is_known_queue and queue_id in (450, 2400)
+    )
+    is_draft_queue = is_known_queue and queue_id in (400, 420, 440, 700)
 
     return {
         "available": True,
         "isAram": is_aram,
+        "isDraftQueue": is_draft_queue and not is_aram,
         "selectedChampionIds": sorted(selected_champion_ids),
         "benchChampionIds": sorted(bench_champion_ids),
     }, 200

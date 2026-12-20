@@ -254,6 +254,46 @@ class ChampionSelectPoolModeTests(unittest.TestCase):
         self.assertEqual(pool["selectedChampionIds"], [22])
         self.assertEqual(pool["benchChampionIds"], [103])
 
+    def test_aram_chaos_queue_is_recognized(self):
+        pool, status = self.get_pool({
+            "gameTypeConfig": {"gameMode": "CLASSIC", "queueId": 2400},
+            "myTeam": [],
+        })
+
+        self.assertEqual(status, 200)
+        self.assertTrue(pool["isAram"])
+
+    def test_aram_game_mode_prefix_is_recognized(self):
+        pool, status = self.get_pool({
+            "gameTypeConfig": {"gameMode": "ARAM_MAYHEM", "queueId": 0},
+            "myTeam": [],
+        })
+
+        self.assertEqual(status, 200)
+        self.assertTrue(pool["isAram"])
+
+    def test_normal_ranked_and_clash_draft_queues_are_marked_for_champselectpull(self):
+        for queue_id in (400, 420, 440, 700):
+            with self.subTest(queue_id=queue_id):
+                pool, status = self.get_pool({
+                    "gameTypeConfig": {"gameMode": "CLASSIC", "queueId": queue_id},
+                    "myTeam": [],
+                })
+
+                self.assertEqual(status, 200)
+                self.assertFalse(pool["isAram"])
+                self.assertTrue(pool["isDraftQueue"])
+
+    def test_aram_lobby_is_not_marked_as_a_draft_queue(self):
+        pool, status = self.get_pool({
+            "gameTypeConfig": {"gameMode": "ARAM", "queueId": 700},
+            "myTeam": [],
+        })
+
+        self.assertEqual(status, 200)
+        self.assertTrue(pool["isAram"])
+        self.assertFalse(pool["isDraftQueue"])
+
     def test_non_aram_session_without_bench_is_not_marked_aram(self):
         session = {
             "gameTypeConfig": {"gameMode": "CLASSIC", "queueId": 420},
@@ -328,6 +368,20 @@ class MasteryAramViewTests(unittest.TestCase):
         self.assertIn("#mastery-root .card.close { border:2px solid #facc15", html)
         self.assertIn("championSelectActive = false;", html)
         self.assertIn("@media (prefers-reduced-motion:reduce)", html)
+
+
+class HudChampionSelectNavigationTests(unittest.TestCase):
+    def test_hud_routes_to_the_matching_page_once_on_champion_select_entry(self):
+        response = hud_monitor.app.test_client().get("/")
+        html = response.get_data(as_text=True)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('id="mastery-nav"', html)
+        self.assertIn('id="champselect-pull-nav"', html)
+        self.assertIn("const enteredChampionSelect = selection.available && !championSelectWasAvailable;", html)
+        self.assertIn('showSection("mastery-settings", document.getElementById("mastery-nav"))', html)
+        self.assertIn('showSection("champselect-pull-settings", document.getElementById("champselect-pull-nav"))', html)
+        self.assertIn("setInterval(pollChampionSelectNavigation, 2000)", html)
 
 
 if __name__ == "__main__":

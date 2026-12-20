@@ -7,9 +7,11 @@ import requests
 import base64
 import urllib3
 
+from app_data import get_preference_file
+
 urllib3.disable_warnings()
 
-PREFS_FILE = "skin_prefs.json"
+PREFS_FILE = get_preference_file("skin_prefs.json")
 DEFAULT_PREFS = {
     "version": 2,
     "favorites": {},          # { "1": [123456, 789012], ... } → tes choix manuels

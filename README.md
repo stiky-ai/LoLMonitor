@@ -8,6 +8,8 @@ LoLMonitor réunit un HUD accessible dans le navigateur, des outils de suivi et 
 
 Des versions autonomes de **LoLMastery**, **ChampSelectPull**, **LoLRandomSkin** et **TFTRandomSkin** sont aussi publiées dans la [liste des releases](https://github.com/stiky-ai/LoLMonitor/releases).
 
+À partir de la première release qui intègre cette fonction, les interfaces Windows de LoLMonitor, LoLMastery et ChampSelectPull proposent un bouton de mise à jour en haut à droite. Il installe la dernière release du produit concerné, puis redémarre l'application; les préférences locales sont conservées. Les versions antérieures doivent être mises à jour manuellement une première fois.
+
 > **À savoir :** LoLMonitor est un projet communautaire non officiel, sans affiliation ni approbation de Riot Games. Certaines fonctions utilisent l'API locale du client Riot, qui n'est pas une API publique stable. Elles peuvent cesser de fonctionner après une mise à jour du jeu ou du client.
 
 ## Sommaire
@@ -43,7 +45,7 @@ Le HUD web est servi localement sur **http://127.0.0.1:5000**. Il n'est pas néc
 5. Cliquez sur l'icône pour rouvrir le HUD, afficher les journaux en direct ou quitter LoLMonitor.
 6. Pour les fonctions qui utilisent le client Riot, démarrez League of Legends et connectez-vous. Pour les données en partie, lancez également une partie.
 
-LoLMonitor fonctionne sans fenêtre de terminal. Les journaux sont conservés localement dans `%LOCALAPPDATA%\LoLMonitor\logs` et consultables depuis l'icône. L'exécutable Windows est autonome : Python n'a pas besoin d'être installé.
+LoLMonitor fonctionne sans fenêtre de terminal. Les journaux sont conservés localement dans `%LOCALAPPDATA%\LoLMonitor\logs` et consultables depuis l'icône. Le bouton de mise à jour en haut à droite du HUD installe la dernière release LoLMonitor et redémarre automatiquement l'application. L'exécutable Windows est autonome : Python n'a pas besoin d'être installé.
 
 ### Prérequis et limites
 
@@ -116,9 +118,9 @@ Le mode par défaut (sans argument) démarre le HUD, le randomizer LoL et le ran
 - L'application communique avec le client Riot via son interface locale (LCU) sur le PC. Certaines fonctions appliquent des sélections au client, notamment des skins, sorts, icônes ou cosmétiques : elles ne sont pas uniquement en lecture.
 - Le mot de passe temporaire du fichier `lockfile` Riot sert à authentifier les requêtes locales à la LCU. Il n'est pas nécessaire de le copier dans la configuration de LoLMonitor. Ne le partagez pas, et ne partagez pas de journaux qui pourraient contenir des réponses du client.
 - Data Dragon fournit des données et images publiques. Le projet peut nécessiter Internet pour les récupérer; les appels à Data Dragon ne nécessitent pas les identifiants LCU.
-- Les préférences et l’état ON/OFF des automatismes sont enregistrés séparément dans `skin_prefs.json` (LoL) et `tft_prefs.json` (TFT), dans le répertoire de travail de l'application. Les automatismes sont actifs par défaut pour les préférences existantes. Ces fichiers sont créés ou mis à jour à l'utilisation et ne sont **pas** inclus dans l'archive de release. Conservez-en une copie si vous souhaitez sauvegarder favoris et préférences.
+- Dans les releases Windows, les préférences et l’état ON/OFF des automatismes sont enregistrés dans `%LOCALAPPDATA%\LoLMonitor\skin_prefs.json` (LoL) et `%LOCALAPPDATA%\LoLMonitor\tft_prefs.json` (TFT). Le pool ChampSelectPull est conservé dans `%LOCALAPPDATA%\LoLMonitor\champselect_pull_prefs.json`. Ces fichiers ne sont **pas** inclus dans l'archive et restent disponibles entre versions. Au premier lancement, les anciens fichiers sont importés depuis le répertoire courant ou celui de l'exécutable s'ils s'y trouvent; les fichiers d'origine sont conservés et les préférences déjà présentes dans `%LOCALAPPDATA%` ne sont jamais remplacées. En mode source, les fichiers restent dans le répertoire de travail. Les automatismes sont actifs par défaut pour les préférences existantes.
 - Le choix de démarrage Windows est enregistré pour l'utilisateur actuel; il peut être modifié dans le menu de l'icône. Les journaux restent sur le PC, sont limités en taille et accessibles en direct depuis cette icône.
-- Le pool ChampSelectPull et ses postes sont enregistrés localement dans `champselect_pull_prefs.json`, dans le répertoire de travail. Cette configuration est partagée entre le HUD et l'application autonome, conservée entre les connexions et non incluse dans l'archive.
+- Le pool ChampSelectPull et ses postes sont enregistrés dans `%LOCALAPPDATA%\LoLMonitor\champselect_pull_prefs.json` dans les releases Windows (ou dans le répertoire de travail en mode source). Cette configuration est partagée entre le HUD, LoLMastery et l'application autonome, conservée entre les connexions et non incluse dans l'archive.
 - L'Historique conserve les parties détectées par le client et les parties importées ponctuellement depuis OP.GG ou l’historique LCU dans `%LOCALAPPDATA%\LoLMonitor\match_history.sqlite3`; leur provenance est indiquée. Les parties et statistiques des joueurs restent sur cet appareil. Les champs absents de la source restent indisponibles; LP et maîtrise ne sont affichés que s'ils sont confirmés. Supprime ce fichier si tu veux effacer l'historique.
 - Si nécessaire et si la clé Riot est configurée, les identifiants Riot des joueurs sont envoyés à l’API officielle Riot pour compléter les données indisponibles via le client. La clé reste locale (fichier `riot_api_key.json`, ignoré par Git dans les sources, ou `%LOCALAPPDATA%\LoLMonitor\riot_api_key.json` dans l’exécutable). Les rangs récupérés après coup sont marqués comme actuels; les instantanés des nouvelles parties sont enregistrés après le match.
 - LoLMastery conserve jusqu’à 50 gains réels de maîtrise dans `%LOCALAPPDATA%\LoLMonitor\mastery_gain_samples.json` afin de calibrer une estimation médiane après trois gains. Les gains estimés sont marqués comme provisoires; ils ne changent ni niveau ni jetons et sont remplacés si le client fournit ensuite une valeur réelle.
@@ -196,7 +198,9 @@ The web HUD runs locally at **http://127.0.0.1:5000**. You do not need to expose
 5. Use the icon menu to reopen the HUD, view live logs, or quit LoLMonitor.
 6. For features that use the Riot Client, start League of Legends and sign in. For live match data, also start a game.
 
-LoLMonitor runs without a terminal window. Logs are stored locally under `%LOCALAPPDATA%\LoLMonitor\logs` and can be viewed from the icon. The Windows executable is standalone; Python does not need to be installed.
+LoLMonitor runs without a terminal window. Logs are stored locally under `%LOCALAPPDATA%\LoLMonitor\logs` and can be viewed from the icon. Starting with the first release that includes the feature, the button in the HUD's top-right corner installs the latest LoLMonitor release and restarts the app. Older installs must be updated manually once. The Windows executable is standalone; Python does not need to be installed.
+
+Starting with the first release that includes the feature, the LoLMonitor, LoLMastery, and ChampSelectPull Windows interfaces provide an update button in the top-right corner. It installs the latest release for that product and restarts the app; local preferences are preserved. Older installs must be updated manually once.
 
 ### Requirements and limitations
 

@@ -11,6 +11,7 @@ from champselect_pull_service import (
 )
 from lol_mastery import CHAMP_IMAGES, CHAMP_NAMES, DD_VERSION
 from mastery_service import get_champion_select_status, get_mastery_data
+from update_service import render_update_widget, update_blueprint
 
 
 champselect_pull_bp = Blueprint(
@@ -99,6 +100,7 @@ CHAMPSELECT_PULL_HTML = """
 <body>
     <main id="champselect-pull-root" class="shell">
         <header>
+            {{ update_widget|safe }}
             <div class="eyebrow">League of Legends</div>
             <h1>ChampSelectPull</h1>
             <p class="intro">Prépare ton pool de champions, associe-le à tes postes et repère les champions indisponibles en sélection.</p>
@@ -690,7 +692,10 @@ def _pool_payload():
 
 @champselect_pull_bp.route("/")
 def index():
-    return render_template_string(CHAMPSELECT_PULL_HTML)
+    return render_template_string(
+        CHAMPSELECT_PULL_HTML,
+        update_widget=render_update_widget("ChampSelectPull"),
+    )
 
 
 @champselect_pull_bp.route("/api/catalog")
@@ -781,6 +786,7 @@ def masteries():
 def create_standalone_app():
     standalone_app = Flask("champselect_pull_standalone")
     standalone_app.register_blueprint(champselect_pull_bp)
+    standalone_app.register_blueprint(update_blueprint)
     return standalone_app
 
 

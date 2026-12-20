@@ -10,6 +10,8 @@ import urllib3
 import json
 from threading import Thread
 
+from app_data import get_preference_file
+
 urllib3.disable_warnings()
 
 # ────────────────────────────────────────────────
@@ -17,7 +19,7 @@ urllib3.disable_warnings()
 # ────────────────────────────────────────────────
 EXCLUDE_DEFAULT_SKIN = True
 POLL_INTERVAL = 1.8
-PREFS_FILE = "skin_prefs.json"
+PREFS_FILE = get_preference_file("skin_prefs.json")
 
 LOCKFILE_CANDIDATES = [
     r"C:\Riot Games\League of Legends\lockfile",
