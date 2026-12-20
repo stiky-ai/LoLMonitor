@@ -339,6 +339,62 @@ class ChampionSelectPoolModeTests(unittest.TestCase):
         self.assertFalse(pool["isAram"])
 
 
+class ChampionSelectNavigationStateTests(unittest.TestCase):
+    def get_navigation_state(self, lobby):
+        with patch.object(
+            mastery_service,
+            "_get_lcu_response",
+            side_effect=[
+                (FakeResponse(404, {}), None),
+                (FakeResponse(200, lobby), None),
+            ],
+        ):
+            return mastery_service.get_champion_select_navigation_state()
+
+    def test_aram_matchmaking_lobby_is_classified_before_champion_select(self):
+        state, status = self.get_navigation_state({
+            "gameConfig": {"gameMode": "CLASSIC", "queueId": 450, "mapId": 12},
+        })
+
+        self.assertEqual(status, 200)
+        self.assertEqual(state, {
+            "available": True,
+            "isAram": True,
+            "isDraftQueue": False,
+        })
+
+    def test_custom_aram_lobby_is_recognized_from_howling_abyss_map(self):
+        state, status = self.get_navigation_state({
+            "gameConfig": {"gameMode": "CLASSIC", "queueId": 0, "mapId": 12},
+        })
+
+        self.assertEqual(status, 200)
+        self.assertTrue(state["isAram"])
+
+    def test_draft_lobby_is_classified_before_champion_select(self):
+        state, status = self.get_navigation_state({
+            "gameConfig": {"gameMode": "CLASSIC", "queueId": 420, "mapId": 11},
+        })
+
+        self.assertEqual(status, 200)
+        self.assertTrue(state["isDraftQueue"])
+
+    def test_navigation_state_prefers_an_active_champion_select_session(self):
+        with patch.object(
+            mastery_service,
+            "_get_lcu_response",
+            return_value=(FakeResponse(200, {
+                "gameTypeConfig": {"gameMode": "ARAM", "queueId": 450},
+                "myTeam": [],
+            }), None),
+        ) as get_lcu_response:
+            state, status = mastery_service.get_champion_select_navigation_state()
+
+        self.assertEqual(status, 200)
+        self.assertTrue(state["isAram"])
+        get_lcu_response.assert_called_once_with("/lol-champ-select/v1/session")
+
+
 class MasteryAramViewTests(unittest.TestCase):
     def test_page_filters_only_the_confirmed_aram_pool_and_resets_on_state_change(self):
         response = lol_mastery.app.test_client().get("/")
@@ -371,17 +427,31 @@ class MasteryAramViewTests(unittest.TestCase):
 
 
 class HudChampionSelectNavigationTests(unittest.TestCase):
-    def test_hud_routes_to_the_matching_page_once_on_champion_select_entry(self):
+    def test_hud_routes_to_the_matching_page_once_on_target_lobby_entry(self):
         response = hud_monitor.app.test_client().get("/")
         html = response.get_data(as_text=True)
 
         self.assertEqual(response.status_code, 200)
         self.assertIn('id="mastery-nav"', html)
         self.assertIn('id="champselect-pull-nav"', html)
-        self.assertIn("const enteredChampionSelect = selection.available && !championSelectWasAvailable;", html)
+        self.assertIn("const nextNavigationTarget = selection.isAram", html)
+        self.assertIn("nextNavigationTarget !== championSelectNavigationTarget", html)
+        self.assertIn('fetch("/champion-select-navigation"', html)
         self.assertIn('showSection("mastery-settings", document.getElementById("mastery-nav"))', html)
         self.assertIn('showSection("champselect-pull-settings", document.getElementById("champselect-pull-nav"))', html)
         self.assertIn("setInterval(pollChampionSelectNavigation, 2000)", html)
+
+    def test_navigation_endpoint_returns_lobby_classification(self):
+        state = {"available": True, "isAram": True, "isDraftQueue": False}
+        with patch.object(
+            hud_monitor,
+            "get_champion_select_navigation_state",
+            return_value=(state, 200),
+        ):
+            response = hud_monitor.app.test_client().get("/champion-select-navigation")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json, state)
 
 
 if __name__ == "__main__":

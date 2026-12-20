@@ -283,6 +283,20 @@ def get_gameflow_phase():
     return {"phase": phase}, 200
 
 
+def _classify_champion_select_queue(game_mode, queue_id, map_id=None, bench_champion_ids=()):
+    is_known_queue = isinstance(queue_id, int) and not isinstance(queue_id, bool)
+    is_aram_mode = isinstance(game_mode, str) and game_mode.strip().upper().startswith("ARAM")
+    is_aram_map = isinstance(map_id, int) and not isinstance(map_id, bool) and map_id == 12
+    is_aram = (
+        bool(bench_champion_ids)
+        or is_aram_mode
+        or is_aram_map
+        or (is_known_queue and queue_id in (450, 2400))
+    )
+    is_draft_queue = is_known_queue and queue_id in (400, 420, 440, 700)
+    return is_aram, is_draft_queue and not is_aram
+
+
 def get_champion_select_pool():
     response, error = _get_lcu_response("/lol-champ-select/v1/session")
     if error:
@@ -336,12 +350,11 @@ def get_champion_select_pool():
     game_type_config = session.get("gameTypeConfig")
     game_mode = game_type_config.get("gameMode") if isinstance(game_type_config, dict) else None
     queue_id = game_type_config.get("queueId") if isinstance(game_type_config, dict) else None
-    is_aram_mode = isinstance(game_mode, str) and game_mode.strip().upper().startswith("ARAM")
-    is_known_queue = isinstance(queue_id, int) and not isinstance(queue_id, bool)
-    is_aram = bool(bench_champion_ids) or is_aram_mode or (
-        is_known_queue and queue_id in (450, 2400)
+    is_aram, is_draft_queue = _classify_champion_select_queue(
+        game_mode,
+        queue_id,
+        bench_champion_ids=bench_champion_ids,
     )
-    is_draft_queue = is_known_queue and queue_id in (400, 420, 440, 700)
 
     return {
         "available": True,
@@ -349,6 +362,54 @@ def get_champion_select_pool():
         "isDraftQueue": is_draft_queue and not is_aram,
         "selectedChampionIds": sorted(selected_champion_ids),
         "benchChampionIds": sorted(bench_champion_ids),
+    }, 200
+
+
+def get_champion_select_navigation_state():
+    selection, status = get_champion_select_pool()
+    if status != 200:
+        return selection, status
+    if selection["available"]:
+        return {
+            "available": True,
+            "isAram": selection["isAram"],
+            "isDraftQueue": selection["isDraftQueue"],
+        }, 200
+
+    response, error = _get_lcu_response("/lol-lobby/v2/lobby")
+    if error:
+        return error
+    if response.status_code == 404:
+        return {
+            "available": False,
+            "isAram": False,
+            "isDraftQueue": False,
+        }, 200
+    if response.status_code != 200:
+        return {
+            "error": (
+                "Le client LoL a refusé la lecture du lobby "
+                f"(HTTP {response.status_code})."
+            )
+        }, 502
+
+    try:
+        lobby = response.json()
+    except ValueError:
+        return {"error": "Le client LoL a renvoyé un lobby invalide."}, 502
+    if not isinstance(lobby, dict) or not isinstance(lobby.get("gameConfig"), dict):
+        return {"error": "Le format du lobby renvoyé par le client est invalide."}, 502
+
+    game_config = lobby["gameConfig"]
+    is_aram, is_draft_queue = _classify_champion_select_queue(
+        game_config.get("gameMode"),
+        game_config.get("queueId"),
+        game_config.get("mapId"),
+    )
+    return {
+        "available": True,
+        "isAram": is_aram,
+        "isDraftQueue": is_draft_queue,
     }, 200
 
 

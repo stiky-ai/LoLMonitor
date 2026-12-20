@@ -26,7 +26,11 @@ from lol_mastery import (
 )
 from champselect_pull import champselect_pull_bp
 from champselect_pull_service import add_pull_favorite_flags
-from mastery_service import get_lcu_current_summoner, get_lcu_match_history_page
+from mastery_service import (
+    get_champion_select_navigation_state,
+    get_lcu_current_summoner,
+    get_lcu_match_history_page,
+)
 from match_history_service import (
     get_collector_status,
     get_history_stats,
@@ -570,8 +574,8 @@ async function fetchGameflowPhase() {
     return data.phase;
 }
 
-async function fetchChampionSelectPool() {
-    const response = await fetch("/champion-select-pool", {cache: "no-store"});
+async function fetchChampionSelectNavigationState() {
+    const response = await fetch("/champion-select-navigation", {cache: "no-store"});
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
     if (typeof data.available !== "boolean"
@@ -583,17 +587,16 @@ async function fetchChampionSelectPool() {
 }
 
 let championSelectNavigationPollInProgress = false;
-let championSelectWasAvailable = false;
+let championSelectNavigationTarget = null;
 let lastChampionSelectNavigationError = "";
 
 async function pollChampionSelectNavigation() {
     if (championSelectNavigationPollInProgress) return;
     championSelectNavigationPollInProgress = true;
     try {
-        const selection = await fetchChampionSelectPool();
-        const enteredChampionSelect = selection.available && !championSelectWasAvailable;
-        championSelectWasAvailable = selection.available;
+        const selection = await fetchChampionSelectNavigationState();
         if (!selection.available) {
+            championSelectNavigationTarget = null;
             if (document.getElementById("game-navigation-status").textContent === lastChampionSelectNavigationError) {
                 setGameNavigationStatus("");
             }
@@ -601,9 +604,18 @@ async function pollChampionSelectNavigation() {
             return;
         }
 
-        if (enteredChampionSelect && selection.isAram) {
+        const nextNavigationTarget = selection.isAram
+            ? "mastery"
+            : selection.isDraftQueue
+            ? "champselect-pull"
+            : null;
+        const shouldNavigate = nextNavigationTarget !== null
+            && nextNavigationTarget !== championSelectNavigationTarget;
+        championSelectNavigationTarget = nextNavigationTarget;
+
+        if (shouldNavigate && nextNavigationTarget === "mastery") {
             showSection("mastery-settings", document.getElementById("mastery-nav"));
-        } else if (enteredChampionSelect && selection.isDraftQueue) {
+        } else if (shouldNavigate && nextNavigationTarget === "champselect-pull") {
             showSection("champselect-pull-settings", document.getElementById("champselect-pull-nav"));
         }
         if (document.getElementById("game-navigation-status").textContent === lastChampionSelectNavigationError) {
@@ -2245,6 +2257,13 @@ def mastery_gameflow_phase():
 @app.route("/champion-select-pool")
 def mastery_champion_select_pool():
     payload, status = get_champion_select_pool()
+    response = jsonify(payload)
+    response.headers["Cache-Control"] = "no-store"
+    return response, status
+
+@app.route("/champion-select-navigation")
+def mastery_champion_select_navigation():
+    payload, status = get_champion_select_navigation_state()
     response = jsonify(payload)
     response.headers["Cache-Control"] = "no-store"
     return response, status
