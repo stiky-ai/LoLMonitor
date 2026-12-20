@@ -132,7 +132,7 @@ jobs:
           Compress-Archive -Path "$outputDir\$product.exe", "$outputDir\README.md", "$outputDir\LICENSE" -DestinationPath "dist\$archiveName" -Force
           $makeLatest = $product -eq "LoLMonitor"
           "asset_name=$archiveName" >> $env:GITHUB_OUTPUT
-          "release_name=$product $($Matches.version)" >> $env:GITHUB_OUTPUT
+          "release_name=$product $version" >> $env:GITHUB_OUTPUT
           "make_latest=$($makeLatest.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
 
       - name: Publish GitHub release
