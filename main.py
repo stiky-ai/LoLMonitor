@@ -99,6 +99,8 @@ def main(open_browser=True):
         print("  python main.py tft      → random TFT seul")
 
 if __name__ == "__main__":
+    if "--update-smoke-test" in sys.argv[1:]:
+        raise SystemExit(0)
     if getattr(sys, "frozen", False) and os.name == "nt":
         from background_mode import run_background
 

@@ -8,7 +8,7 @@ LoLMonitor réunit un HUD accessible dans le navigateur, des outils de suivi et 
 
 Des versions autonomes de **LoLMastery**, **ChampSelectPull**, **LoLRandomSkin** et **TFTRandomSkin** sont aussi publiées dans la [liste des releases](https://github.com/stiky-ai/LoLMonitor/releases).
 
-À partir de la première release qui intègre cette fonction, les interfaces Windows de LoLMonitor, LoLMastery et ChampSelectPull proposent un bouton de mise à jour en haut à droite. Il installe la dernière release du produit concerné, puis redémarre l'application; les préférences locales sont conservées. Les versions antérieures doivent être mises à jour manuellement une première fois.
+À partir de la première release qui intègre cette fonction, les interfaces Windows de LoLMonitor, LoLMastery et ChampSelectPull proposent un bouton de mise à jour en haut à droite. Il installe la dernière release du produit concerné, puis redémarre l'application; les préférences locales sont conservées. Le redémarrage est confirmé avant de valider la mise à jour; si l'application ne démarre pas, l'ancienne version est restaurée et relancée. Les versions antérieures doivent être mises à jour manuellement une première fois.
 
 > **À savoir :** LoLMonitor est un projet communautaire non officiel, sans affiliation ni approbation de Riot Games. Certaines fonctions utilisent l'API locale du client Riot, qui n'est pas une API publique stable. Elles peuvent cesser de fonctionner après une mise à jour du jeu ou du client.
 
@@ -208,7 +208,7 @@ The web HUD runs locally at **http://127.0.0.1:5000**. You do not need to expose
 
 LoLMonitor runs without a terminal window. Logs are stored locally under `%LOCALAPPDATA%\LoLMonitor\logs` and can be viewed from the icon. Starting with the first release that includes the feature, the button in the HUD's top-right corner installs the latest LoLMonitor release and restarts the app. Older installs must be updated manually once. The Windows executable is standalone; Python does not need to be installed.
 
-Starting with the first release that includes the feature, the LoLMonitor, LoLMastery, and ChampSelectPull Windows interfaces provide an update button in the top-right corner. It installs the latest release for that product and restarts the app; local preferences are preserved. Older installs must be updated manually once.
+Starting with the first release that includes the feature, the LoLMonitor, LoLMastery, and ChampSelectPull Windows interfaces provide an update button in the top-right corner. It installs the latest release for that product and restarts the app; local preferences are preserved. The update is confirmed only after the new app responds; if startup fails, the previous version is restored and relaunched. Older installs must be updated manually once.
 
 ### Requirements and limitations
 

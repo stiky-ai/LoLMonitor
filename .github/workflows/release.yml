@@ -143,6 +143,51 @@ jobs:
           "asset_name=$archiveName" >> $env:GITHUB_OUTPUT
           "release_name=$product $version" >> $env:GITHUB_OUTPUT
           "make_latest=$($makeLatest.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "product=$product" >> $env:GITHUB_OUTPUT
+          $updateSmokeTest = ($product -in @("LoLMonitor", "LoLMastery", "ChampSelectPull")).ToString().ToLowerInvariant()
+          "update_smoke_test=$updateSmokeTest" >> $env:GITHUB_OUTPUT
+
+      - name: Smoke-test updater executable
+        if: steps.package.outputs.update_smoke_test == 'true'
+        shell: pwsh
+        env:
+          PRODUCT: ${{ steps.package.outputs.product }}
+          ASSET_NAME: ${{ steps.package.outputs.asset_name }}
+        run: |
+          $smokeRoot = Join-Path $env:RUNNER_TEMP ("update-smoke-" + [guid]::NewGuid().ToString("N"))
+          $extractPath = Join-Path $smokeRoot "package"
+          $tempPath = Join-Path $smokeRoot "temp"
+          $process = $null
+          New-Item -ItemType Directory -Force -Path $extractPath, $tempPath | Out-Null
+          try {
+            Expand-Archive -LiteralPath "dist\$env:ASSET_NAME" -DestinationPath $extractPath
+            $executable = Get-ChildItem -LiteralPath $extractPath -Filter "${env:PRODUCT}.exe" -File -Recurse | Select-Object -First 1
+            if ($null -eq $executable) {
+              throw "The release archive does not contain ${env:PRODUCT}.exe."
+            }
+
+            $env:TEMP = $tempPath
+            $env:TMP = $tempPath
+            $env:PYINSTALLER_STRICT_UNPACK_MODE = "1"
+            $process = Start-Process -FilePath $executable.FullName -ArgumentList "--update-smoke-test" -PassThru
+            if (-not $process.WaitForExit(60000)) {
+              $process.Kill()
+              $process.WaitForExit(10000) | Out-Null
+              throw "The one-file executable did not complete its startup smoke test within 60 seconds."
+            }
+            if ($process.ExitCode -ne 0) {
+              throw "The one-file executable startup smoke test failed with exit code $($process.ExitCode)."
+            }
+            Write-Host "$env:PRODUCT one-file startup smoke test passed."
+          } finally {
+            if ($null -ne $process -and -not $process.HasExited) {
+              $process.Kill()
+              $process.WaitForExit(10000) | Out-Null
+            }
+            if (Test-Path -LiteralPath $smokeRoot) {
+              Remove-Item -LiteralPath $smokeRoot -Recurse -Force
+            }
+          }
 
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2

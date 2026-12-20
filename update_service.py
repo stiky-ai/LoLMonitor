@@ -1,6 +1,7 @@
 import base64
 import copy
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -33,6 +34,14 @@ PRODUCT_TAG_PREFIXES = {
 MAX_ARCHIVE_SIZE = 500 * 1024 * 1024
 MAX_EXECUTABLE_SIZE = 500 * 1024 * 1024
 VERSION_PATTERN = re.compile(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?")
+UPDATE_START_TOKEN_ENV = "LOLMONITOR_UPDATE_START_TOKEN"
+UPDATE_START_TOKEN_HEADER = "X-LoLMonitor-Update-Token"
+UPDATE_STARTUP_TIMEOUT_SECONDS = 90
+PRODUCT_UPDATE_PORTS = {
+    "LoLMonitor": 5000,
+    "LoLMastery": 5001,
+    "ChampSelectPull": 5002,
+}
 
 _STATUS_LOCK = threading.Lock()
 _JOB_LOCK = threading.Lock()
@@ -366,36 +375,87 @@ def _powershell_literal(value):
     return "'" + str(value).replace("'", "''") + "'"
 
 
-def _build_update_command(parent_pid, staged_exe, archive_path, target_exe, version):
+def _build_update_command(
+    parent_pid,
+    staged_exe,
+    archive_path,
+    target_exe,
+    product,
+    version,
+    runtime_parent_pid=None,
+):
     powershell = shutil.which("powershell.exe")
     if not powershell:
         raise OSError("Windows PowerShell est introuvable.")
+    if product not in PRODUCT_UPDATE_PORTS:
+        raise ValueError(f"Produit non pris en charge pour le redémarrage : {product}")
 
     status_path = _status_path()
     restart_arguments = json.dumps(sys.argv[1:], ensure_ascii=True)
+    ready_url = (
+        f"http://127.0.0.1:{PRODUCT_UPDATE_PORTS[product]}/api/update/ready"
+    )
     script = f"""
 $ErrorActionPreference = 'Stop'
 $parentId = {int(parent_pid)}
+$runtimeParentId = {int(runtime_parent_pid or 0)}
 $stagedExe = {_powershell_literal(staged_exe)}
 $archivePath = {_powershell_literal(archive_path)}
 $targetExe = {_powershell_literal(target_exe)}
+$targetProduct = {_powershell_literal(product)}
 $statusPath = {_powershell_literal(status_path)}
 $targetVersion = {_powershell_literal(version)}
+$readyUrl = {_powershell_literal(ready_url)}
+$readyHeader = {_powershell_literal(UPDATE_START_TOKEN_HEADER)}
+$readyTokenEnvironmentVariable = {_powershell_literal(UPDATE_START_TOKEN_ENV)}
+$resetEnvironmentVariable = "PYINSTALLER_RESET_ENVIRONMENT"
+$readinessTimeoutSeconds = {UPDATE_STARTUP_TIMEOUT_SECONDS}
 $restartArgumentsJson = {_powershell_literal(restart_arguments)}
 $backupExe = "$targetExe.update-backup"
 $nextExe = "$targetExe.update-next"
 $restartArguments = ConvertFrom-Json -InputObject $restartArgumentsJson
 $workingDirectory = Split-Path -Parent $targetExe
+$newProcess = $null
 
 function Write-UpdateStatus($state, $message) {{
     $result = @{{ state = $state; message = $message; current_version = {_powershell_literal(VERSION)}; target_version = $targetVersion }}
     Set-Content -LiteralPath $statusPath -Value (ConvertTo-Json -InputObject $result -Compress) -Encoding UTF8
 }}
 
+function Stop-UpdateProcessTree($process, $startedAtUtc, $executablePath) {{
+    $childProcesses = @(Get-CimInstance -ClassName Win32_Process -Filter "ParentProcessId = $($process.Id)" -ErrorAction Stop)
+    foreach ($child in $childProcesses) {{
+        if ($child.ExecutablePath -ieq $executablePath -and ([DateTime]$child.CreationDate).ToUniversalTime() -ge $startedAtUtc.AddSeconds(-2)) {{
+            $childId = [int]$child.ProcessId
+            if (Get-Process -Id $childId -ErrorAction SilentlyContinue) {{
+                Stop-Process -Id $childId -Force -ErrorAction Stop
+            }}
+        }}
+    }}
+    if (-not $process.HasExited) {{
+        $process.Kill()
+    }}
+    if (-not $process.WaitForExit(10000)) {{
+        throw "Le nouveau processus ne s'est pas arrêté pour permettre le retour arrière."
+    }}
+}}
+
 try {{
     $parentProcess = Get-Process -Id $parentId -ErrorAction SilentlyContinue
     if ($null -ne $parentProcess -and -not $parentProcess.WaitForExit(180000)) {{
         throw "L'application n'a pas terminé son arrêt dans le délai imparti."
+    }}
+    if ($runtimeParentId -gt 0 -and $runtimeParentId -ne $parentId) {{
+        $runtimeParentProcess = Get-Process -Id $runtimeParentId -ErrorAction SilentlyContinue
+        if ($null -ne $runtimeParentProcess) {{
+            $runtimeParentInfo = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = $runtimeParentId" -ErrorAction Stop
+            if ($null -eq $runtimeParentInfo -or -not $runtimeParentInfo.ExecutablePath) {{
+                throw "Impossible de vérifier le processus de nettoyage de l'application."
+            }}
+            if ($runtimeParentInfo.ExecutablePath -ieq $targetExe -and -not $runtimeParentProcess.WaitForExit(180000)) {{
+                throw "Le chargeur de l'application n'a pas terminé son nettoyage dans le délai imparti."
+            }}
+        }}
     }}
     Copy-Item -LiteralPath $stagedExe -Destination $nextExe -Force
     if (Test-Path -LiteralPath $backupExe) {{
@@ -408,32 +468,98 @@ try {{
         Move-Item -LiteralPath $backupExe -Destination $targetExe -Force
         throw
     }}
-    if ($null -eq $restartArguments -or $restartArguments.Count -eq 0) {{
-        $newProcess = Start-Process -FilePath $targetExe -WorkingDirectory $workingDirectory -PassThru
-    }} else {{
-        $newProcess = Start-Process -FilePath $targetExe -WorkingDirectory $workingDirectory -ArgumentList $restartArguments -PassThru
+    $previousUpdateToken = [Environment]::GetEnvironmentVariable($readyTokenEnvironmentVariable, "Process")
+    $previousResetEnvironment = [Environment]::GetEnvironmentVariable($resetEnvironmentVariable, "Process")
+    $updateToken = [Guid]::NewGuid().ToString("N")
+    $launchStartedAtUtc = [DateTime]::UtcNow
+    [Environment]::SetEnvironmentVariable($readyTokenEnvironmentVariable, $updateToken, "Process")
+    [Environment]::SetEnvironmentVariable($resetEnvironmentVariable, "1", "Process")
+    try {{
+        if ($null -eq $restartArguments -or $restartArguments.Count -eq 0) {{
+            $newProcess = Start-Process -FilePath $targetExe -WorkingDirectory $workingDirectory -PassThru
+        }} else {{
+            $newProcess = Start-Process -FilePath $targetExe -WorkingDirectory $workingDirectory -ArgumentList $restartArguments -PassThru
+        }}
+    }} finally {{
+        [Environment]::SetEnvironmentVariable($readyTokenEnvironmentVariable, $previousUpdateToken, "Process")
+        [Environment]::SetEnvironmentVariable($resetEnvironmentVariable, $previousResetEnvironment, "Process")
     }}
-    Start-Sleep -Seconds 2
-    if ($newProcess.HasExited) {{
-        throw 'La nouvelle version ne reste pas ouverte après son lancement.'
+
+    $ready = $false
+    $lastReadinessError = "Le service local n'a pas encore répondu."
+    $readinessDeadline = [DateTime]::UtcNow.AddSeconds($readinessTimeoutSeconds)
+    while ([DateTime]::UtcNow -lt $readinessDeadline) {{
+        if ($newProcess.HasExited) {{
+            throw "La nouvelle version s'est arrêtée avant d'être prête (code $($newProcess.ExitCode))."
+        }}
+
+        $webResponse = $null
+        $responseReader = $null
+        try {{
+            $webRequest = [System.Net.WebRequest]::Create($readyUrl)
+            $webRequest.Method = "GET"
+            $webRequest.Timeout = 2000
+            $webRequest.Proxy = $null
+            $webRequest.Headers.Add($readyHeader, $updateToken)
+            $webResponse = $webRequest.GetResponse()
+            $responseReader = New-Object System.IO.StreamReader($webResponse.GetResponseStream())
+            $readiness = ConvertFrom-Json -InputObject $responseReader.ReadToEnd()
+            if ($readiness.ready -eq $true -and $readiness.product -ceq $targetProduct -and $readiness.version -ceq $targetVersion) {{
+                $ready = $true
+                break
+            }}
+            $lastReadinessError = "Le service local a répondu avec un produit ou une version inattendus."
+        }} catch [System.Net.WebException] {{
+            $lastReadinessError = $_.Exception.Message
+        }} finally {{
+            if ($null -ne $responseReader) {{
+                $responseReader.Dispose()
+            }}
+            if ($null -ne $webResponse) {{
+                $webResponse.Dispose()
+            }}
+        }}
+        Start-Sleep -Seconds 1
     }}
+    if (-not $ready) {{
+        throw "La nouvelle version n'a pas confirmé son démarrage après $readinessTimeoutSeconds secondes. Dernière erreur : $lastReadinessError"
+    }}
+
     Write-UpdateStatus 'updated' "Version $targetVersion installée."
     Remove-Item -LiteralPath $backupExe -Force
 }} catch {{
     $errorMessage = $_.Exception.Message
-    if (Test-Path -LiteralPath $backupExe) {{
-        if (Test-Path -LiteralPath $targetExe) {{
-            Remove-Item -LiteralPath $targetExe -Force
+    try {{
+        if ($null -ne $newProcess) {{
+            Stop-UpdateProcessTree $newProcess $launchStartedAtUtc $targetExe
         }}
-        Move-Item -LiteralPath $backupExe -Destination $targetExe -Force
-    }}
-    Write-UpdateStatus 'error' "La mise à jour a échoué : $errorMessage"
-    if (-not (Get-Process -Id $parentId -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath $targetExe)) {{
-        if ($null -eq $restartArguments -or $restartArguments.Count -eq 0) {{
-            Start-Process -FilePath $targetExe -WorkingDirectory $workingDirectory
+        if (Test-Path -LiteralPath $backupExe) {{
+            if (Test-Path -LiteralPath $targetExe) {{
+                Remove-Item -LiteralPath $targetExe -Force
+            }}
+            Move-Item -LiteralPath $backupExe -Destination $targetExe -Force
+        }}
+
+        $restartError = $null
+        if (-not (Get-Process -Id $parentId -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath $targetExe)) {{
+            try {{
+                if ($null -eq $restartArguments -or $restartArguments.Count -eq 0) {{
+                    Start-Process -FilePath $targetExe -WorkingDirectory $workingDirectory
+                }} else {{
+                    Start-Process -FilePath $targetExe -WorkingDirectory $workingDirectory -ArgumentList $restartArguments
+                }}
+            }} catch {{
+                $restartError = $_.Exception.Message
+            }}
+        }}
+        if ($null -ne $restartError) {{
+            Write-UpdateStatus 'error' "La mise à jour a échoué : $errorMessage. L'ancienne version a été restaurée, mais son redémarrage a échoué : $restartError"
         }} else {{
-            Start-Process -FilePath $targetExe -WorkingDirectory $workingDirectory -ArgumentList $restartArguments
+            Write-UpdateStatus 'error' "La mise à jour a échoué : $errorMessage. L'ancienne version a été restaurée."
         }}
+    }} catch {{
+        $rollbackError = $_.Exception.Message
+        Write-UpdateStatus 'error' "La mise à jour a échoué : $errorMessage. Le retour arrière a aussi échoué : $rollbackError"
     }}
 }} finally {{
     Remove-Item -LiteralPath $nextExe -Force -ErrorAction SilentlyContinue
@@ -502,7 +628,9 @@ def _run_update_job():
             staged_exe,
             archive_path,
             sys.executable,
+            PRODUCT,
             version,
+            runtime_parent_pid=os.getppid(),
         )
         subprocess.Popen(
             command,
@@ -575,6 +703,22 @@ def update_status_route():
     status = get_update_status()
     status["supported"] = is_update_supported()
     return jsonify(status)
+
+
+@update_blueprint.get("/api/update/ready")
+def update_ready_route():
+    expected_token = os.environ.get(UPDATE_START_TOKEN_ENV, "")
+    supplied_token = request.headers.get(UPDATE_START_TOKEN_HEADER, "")
+    if not expected_token or not supplied_token or not hmac.compare_digest(
+        expected_token,
+        supplied_token,
+    ):
+        return jsonify({"ready": False}), 403
+    return jsonify({
+        "ready": True,
+        "product": PRODUCT,
+        "version": VERSION,
+    })
 
 
 @update_blueprint.post("/api/update/check")
