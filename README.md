@@ -139,18 +139,26 @@ Le mode par défaut (sans argument) démarre le HUD, le randomizer LoL et le ran
 
 ## Développement et publication
 
-Les releases Windows sont construites par GitHub Actions, dans ce même dépôt. Après avoir poussé le commit à publier, poussez les tags correspondants : chaque tag produit un seul ZIP avec son exécutable autonome et les fichiers de licence/documentation. Le tag global `v1.0.0` existe déjà; ne le recréez pas.
+Les releases Windows sont construites par GitHub Actions, dans ce même dépôt. Les versions sont indépendantes par produit : vérifiez les tags existants et choisissez explicitement les prochaines versions. Après avoir poussé le commit à publier et créé les tags sur `main`, utilisez le script ci-dessous. Il valide tous les tags avant publication et pousse chaque tag dans une commande séparée; il ne choisit pas les versions et ne crée pas les tags.
 
 ```powershell
-git tag v1.0.1                         # LoLMonitor : HUD + maîtrises + LoL + TFT
-git tag LoLMastery-v1.0.0              # application de maîtrises autonome
-git tag ChampSelectPull-v1.0.0         # application ChampSelectPull autonome
-git tag LoLRandomSkin-v1.0.0           # sélection automatique LoL
-git tag TFTRandomSkin-v1.0.0           # sélection automatique TFT
-git push origin v1.0.1 LoLMastery-v1.0.0 ChampSelectPull-v1.0.0 LoLRandomSkin-v1.0.0 TFTRandomSkin-v1.0.0
+git tag v1.0.8                         # LoLMonitor : HUD + maîtrises + LoL + TFT
+git tag LoLMastery-v1.0.6              # application de maîtrises autonome
+git tag ChampSelectPull-v1.0.2         # application ChampSelectPull autonome
+git tag LoLRandomSkin-v1.0.2           # sélection automatique LoL
+git tag TFTRandomSkin-v1.0.3           # sélection automatique TFT
+.\scripts\publish_releases.ps1 -Tags @(
+  "v1.0.8",
+  "LoLMastery-v1.0.6",
+  "ChampSelectPull-v1.0.2",
+  "LoLRandomSkin-v1.0.2",
+  "TFTRandomSkin-v1.0.3"
+)
 ```
 
-Si un push de tag ne déclenche pas GitHub Actions, ouvrez **Actions → Windows releases → Run workflow**, puis indiquez le nom exact du tag dans `release_tag`. Le workflow récupère le code de ce tag et publie le ZIP correspondant.
+Ne poussez jamais plus de trois tags à la fois : GitHub ne crée pas d’événement `push` pour les tags lorsqu’une même opération en pousse plus de trois ([documentation GitHub](https://docs.github.com/actions/reference/workflows-and-actions/events-that-trigger-workflows#push)). Le script évite cette limite en poussant les tags un par un; `-WhatIf` valide les prérequis sans pousser.
+
+Après chaque push, vérifiez dans **Actions → Windows releases** qu’un run a démarré pour le tag correspondant, qu’il réussit et que la release contient l’archive ZIP attendue. Un tag distant ne signifie pas que la release est publiée. Si le tag existe déjà mais qu’aucun run n’a démarré, ne le repoussez pas et ne le recréez pas : lancez **Run workflow** avec le tag exact dans `release_tag`. Ce recours nécessite une session GitHub autorisée.
 
 Les tags ont des versions indépendantes. Les noms d'archives sont `LoLMonitor-windows-x64.zip`, `LoLMastery-windows-x64.zip`, `ChampSelectPull-windows-x64.zip`, `LoLRandomSkin-windows-x64.zip` et `TFTRandomSkin-windows-x64.zip`. Seule la release globale LoLMonitor reste la « dernière version » proposée par le lien de téléchargement principal. Aucun des ZIP ne contient les préférences locales. Pour exécuter les vérifications Python de base :
 
@@ -293,18 +301,26 @@ With no argument, the default mode starts the HUD, masteries, League randomizer,
 
 ### Development and releases
 
-Windows releases are built by GitHub Actions from this same repository. After pushing the commit to release, push the corresponding tags; each product has independent version tags and publishes its own ZIP. The global `v1.0.0` tag already exists; do not recreate it.
+Windows releases are built by GitHub Actions from this repository. Versions are independent by product: check existing tags and choose the next versions explicitly. After pushing the commit to release and creating the tags on `main`, use the script below. It validates all tags before publishing and pushes each tag in a separate command; it does not select versions or create tags.
 
 ```powershell
-git tag v1.0.1                         # global LoLMonitor: HUD + masteries + League + TFT
-git tag LoLMastery-v1.0.0              # standalone mastery app
-git tag ChampSelectPull-v1.0.0         # standalone ChampSelectPull app
-git tag LoLRandomSkin-v1.0.0           # League automatic selection
-git tag TFTRandomSkin-v1.0.0           # TFT automatic selection
-git push origin v1.0.1 LoLMastery-v1.0.0 ChampSelectPull-v1.0.0 LoLRandomSkin-v1.0.0 TFTRandomSkin-v1.0.0
+git tag v1.0.8                         # LoLMonitor: HUD + masteries + League + TFT
+git tag LoLMastery-v1.0.6              # standalone mastery app
+git tag ChampSelectPull-v1.0.2         # standalone ChampSelectPull app
+git tag LoLRandomSkin-v1.0.2           # League automatic selection
+git tag TFTRandomSkin-v1.0.3           # TFT automatic selection
+.\scripts\publish_releases.ps1 -Tags @(
+  "v1.0.8",
+  "LoLMastery-v1.0.6",
+  "ChampSelectPull-v1.0.2",
+  "LoLRandomSkin-v1.0.2",
+  "TFTRandomSkin-v1.0.3"
+)
 ```
 
-If pushing a tag does not start GitHub Actions, open **Actions → Windows releases → Run workflow** and enter the exact tag name in `release_tag`. The workflow checks out that tag and publishes its ZIP.
+Never push more than three tags at once: GitHub does not create a `push` event for tags when a single operation pushes more than three ([GitHub documentation](https://docs.github.com/actions/reference/workflows-and-actions/events-that-trigger-workflows#push)). The script avoids this limit by pushing tags one at a time; `-WhatIf` validates prerequisites without pushing.
+
+After each push, verify in **Actions → Windows releases** that a run started for the corresponding tag, succeeded, and published the expected ZIP archive. A remote tag does not mean the release is published. If the tag already exists but no run started, do not push or recreate it: use **Run workflow** with the exact tag in `release_tag`. This fallback requires an authorized GitHub session.
 
 Archive names are `LoLMonitor-windows-x64.zip`, `LoLMastery-windows-x64.zip`, `ChampSelectPull-windows-x64.zip`, `LoLRandomSkin-windows-x64.zip`, and `TFTRandomSkin-windows-x64.zip`. Only LoLMonitor is marked as the latest release for the primary download link. Archives do not include local preferences. To run the basic Python syntax checks:
 
