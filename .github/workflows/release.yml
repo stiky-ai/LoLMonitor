@@ -114,10 +114,10 @@ jobs:
               "3. Fermez la fenêtre pour arrêter l'application."
             )
             if ($product -eq "LoLMastery") {
-              $readmeLines += @("", "Ouvrez http://127.0.0.1:5001 dans votre navigateur. Le client Riot doit être ouvert et connecté pour charger les maîtrises. Les favoris ChampSelectPull sont lus dans ``%LOCALAPPDATA%\LoLMonitor\champselect_pull_prefs.json``.")
+              $readmeLines += @("", "Ouvrez http://127.0.0.1:5001 dans votre navigateur. Le client Riot doit être ouvert et connecté pour charger les maîtrises. Les favoris ChampSelectPull sont lus dans ``%LOCALAPPDATA%\LoLMonitor\champselect_pull_prefs.json``; le ZIP inclut le pool initial, importé au premier lancement s’il n’existe pas encore de préférences locales.")
               $readmeLines += @("", "Le bouton en haut à droite de l'interface vérifie et installe la dernière release LoLMastery, puis redémarre l'application.")
             } elseif ($product -eq "ChampSelectPull") {
-              $readmeLines += @("", "Ouvrez http://127.0.0.1:5002 dans votre navigateur. Le pool est conservé dans ``%LOCALAPPDATA%\LoLMonitor\champselect_pull_prefs.json``. Les anciens fichiers du répertoire courant ou de l’exécutable sont importés au premier lancement, sans écrasement. Le client Riot doit être ouvert et connecté pour afficher les bans et champions verrouillés.")
+              $readmeLines += @("", "Ouvrez http://127.0.0.1:5002 dans votre navigateur. Le ZIP inclut le pool ChampSelectPull initial, importé dans ``%LOCALAPPDATA%\LoLMonitor\champselect_pull_prefs.json`` au premier lancement s’il n’existe pas encore de préférences locales. Le client Riot doit être ouvert et connecté pour afficher les bans et champions verrouillés.")
               $readmeLines += @("", "Le bouton en haut à droite de l'interface vérifie et installe la dernière release ChampSelectPull, puis redémarre l'application.")
             } elseif ($product -eq "LoLRandomSkin") {
               $readmeLines += @("", "La sélection automatique LoL s'exécute pendant la sélection des champions. Les préférences sont conservées dans ``%LOCALAPPDATA%\LoLMonitor\skin_prefs.json``.")
@@ -128,8 +128,17 @@ jobs:
             $readmeLines | Set-Content -Path "$outputDir\README.md" -Encoding utf8
           }
           Copy-Item LICENSE "$outputDir\LICENSE"
+          $archivePaths = @(
+            "$outputDir\$product.exe",
+            "$outputDir\README.md",
+            "$outputDir\LICENSE"
+          )
+          if ($product -in @("LoLMonitor", "LoLMastery", "ChampSelectPull")) {
+            Copy-Item "champselect_pull_prefs.json" "$outputDir\champselect_pull_prefs.json"
+            $archivePaths += "$outputDir\champselect_pull_prefs.json"
+          }
           $archiveName = "$product-windows-x64.zip"
-          Compress-Archive -Path "$outputDir\$product.exe", "$outputDir\README.md", "$outputDir\LICENSE" -DestinationPath "dist\$archiveName" -Force
+          Compress-Archive -Path $archivePaths -DestinationPath "dist\$archiveName" -Force
           $makeLatest = $product -eq "LoLMonitor"
           "asset_name=$archiveName" >> $env:GITHUB_OUTPUT
           "release_name=$product $version" >> $env:GITHUB_OUTPUT

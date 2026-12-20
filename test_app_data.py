@@ -41,6 +41,35 @@ class PreferenceStorageTests(unittest.TestCase):
             )
             self.assertTrue(legacy_file.exists())
 
+    def test_release_migrates_preferences_beside_the_executable(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            working_directory = root / "working"
+            executable_directory = root / "release"
+            local_app_data = root / "local"
+            working_directory.mkdir()
+            executable_directory.mkdir()
+            executable = executable_directory / "ChampSelectPull.exe"
+            executable.touch()
+            legacy_file = executable_directory / "champselect_pull_prefs.json"
+            legacy_file.write_text('{"champions":{"266":["TOP"]}}', encoding="utf-8")
+
+            with patch.dict(os.environ, {"LOCALAPPDATA": str(local_app_data)}):
+                with patch.object(app_data.sys, "frozen", True, create=True):
+                    with patch.object(app_data.sys, "executable", str(executable)):
+                        with patch.object(Path, "cwd", return_value=working_directory):
+                            preference_file = Path(
+                                app_data.get_preference_file(
+                                    "champselect_pull_prefs.json"
+                                )
+                            )
+
+            self.assertEqual(
+                preference_file.read_text(encoding="utf-8"),
+                '{"champions":{"266":["TOP"]}}',
+            )
+            self.assertTrue(legacy_file.exists())
+
     def test_release_does_not_overwrite_existing_preferences(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
