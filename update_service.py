@@ -17,7 +17,7 @@ from pathlib import Path
 
 import requests
 from flask import Blueprint, jsonify, request
-from markupsafe import Markup
+from markupsafe import Markup, escape
 
 from app_data import get_app_data_directory
 from release_info import PRODUCT, VERSION
@@ -60,6 +60,7 @@ update_blueprint = Blueprint("app_update", __name__)
 _UPDATE_WIDGET_TEMPLATE = """
 <style>
 .app-update-widget{position:fixed;top:14px;right:14px;z-index:1000;display:flex;align-items:center;gap:8px;max-width:min(420px,calc(100vw - 28px));}
+.app-update-version{color:#cbd5e1;font:600 .78rem Inter,ui-sans-serif,system-ui,sans-serif;text-shadow:0 1px 3px #020617;white-space:nowrap;}
 .app-update-widget button{min-height:38px;padding:0 12px;border:1px solid #334155;border-radius:9px;background:#16263b;color:#e2e8f0;font:700 .85rem Inter,ui-sans-serif,system-ui,sans-serif;cursor:pointer;white-space:nowrap;}
 .app-update-widget button:hover{border-color:#4b6584;background:#243a55;}
 .app-update-widget button:focus-visible{outline:2px solid #38bdf8;outline-offset:3px;}
@@ -69,6 +70,7 @@ _UPDATE_WIDGET_TEMPLATE = """
 @media(max-width:560px){.app-update-widget{position:static;justify-content:flex-end;margin:0 0 10px auto;}}
 </style>
 <div class="app-update-widget">
+    <span class="app-update-version">Version __APP_VERSION__</span>
     <button id="app-update-button" type="button">Vérifier les mises à jour</button>
     <span id="app-update-status" role="status" aria-live="polite"></span>
 </div>
@@ -161,7 +163,12 @@ def is_update_supported(product=None):
 def render_update_widget(product):
     if not is_update_supported(product):
         return Markup("")
-    return Markup(_UPDATE_WIDGET_TEMPLATE)
+    return Markup(
+        _UPDATE_WIDGET_TEMPLATE.replace(
+            "__APP_VERSION__",
+            str(escape(VERSION)),
+        )
+    )
 
 
 def _status_path():

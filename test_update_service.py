@@ -575,10 +575,16 @@ Start-Sleep -Seconds 30
             self.assertEqual(str(update_service.render_update_widget("LoLMastery")), "")
 
         with patch.object(update_service, "is_update_supported", return_value=True):
-            widget = str(update_service.render_update_widget("LoLMastery"))
-
-        self.assertIn("Vérifier les mises à jour", widget)
-        self.assertIn('const api = "/api/update";', widget)
+            for product in ("LoLMonitor", "LoLMastery", "ChampSelectPull"):
+                with self.subTest(product=product):
+                    widget = str(update_service.render_update_widget(product))
+                    self.assertIn("Vérifier les mises à jour", widget)
+                    self.assertIn("Version 1.0.0", widget)
+                    self.assertLess(
+                        widget.index("Version 1.0.0"),
+                        widget.index('id="app-update-button"'),
+                    )
+                    self.assertIn('const api = "/api/update";', widget)
 
 
 if __name__ == "__main__":
