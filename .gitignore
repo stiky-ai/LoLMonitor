@@ -13,6 +13,7 @@ __pycache__/
 # Fichiers de préférences utilisateurs
 skin_prefs.json
 tft_prefs.json
+challenge_prefs.json
 riot_api_key.json*
 
 # Fichiers générés par PyInstaller

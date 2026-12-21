@@ -26,6 +26,8 @@ from lol_mastery import (
 )
 from champselect_pull import champselect_pull_bp
 from champselect_pull_service import add_pull_favorite_flags
+from challenge_service import get_tracked_challenges_for_mastery
+from defis import challenge_blueprint
 from mastery_service import (
     get_champion_select_navigation_state,
     get_lcu_current_summoner,
@@ -56,6 +58,7 @@ urllib3.disable_warnings()
 
 app = Flask(__name__)
 app.register_blueprint(champselect_pull_bp, url_prefix="/champselect-pull")
+app.register_blueprint(challenge_blueprint, url_prefix="/defis")
 app.register_blueprint(update_blueprint)
 
 LOL_PREFS_FILE = get_preference_file("skin_prefs.json")
@@ -359,6 +362,7 @@ button:focus-visible,input:focus-visible,select:focus-visible {outline:2px solid
         <button id="history-nav" class="nav-btn" onclick="showSection('history-settings', this)">Historique</button>
         <button class="nav-btn" onclick="showSection('lol-settings', this)">LoL Skins</button>
         <button id="mastery-nav" class="nav-btn" onclick="showSection('mastery-settings', this)">Maîtrise</button>
+        <button id="defis-nav" class="nav-btn" onclick="showSection('defis-settings', this)">Défis</button>
         <button id="champselect-pull-nav" class="nav-btn" onclick="showSection('champselect-pull-settings', this)">ChampSelectPull</button>
         <button class="nav-btn" onclick="showSection('tft-settings', this)">TFT Random</button>
     </div>
@@ -404,6 +408,16 @@ button:focus-visible,input:focus-visible,select:focus-visible {outline:2px solid
 
 <div id="mastery-settings">
     <div id="mastery-content" role="region" aria-label="Maîtrises LoL">Chargement des maîtrises…</div>
+</div>
+
+<div id="defis-settings" style="display:none;width:100%;margin:0;padding:0;">
+    <iframe
+        id="defis-content"
+        title="Défis League of Legends"
+        src="/defis/"
+        loading="lazy"
+        style="width:100%;height:calc(100vh - 210px);min-height:600px;border:0;border-radius:12px;background:#07111f;"
+    ></iframe>
 </div>
 
 <div id="champselect-pull-settings">
@@ -549,6 +563,7 @@ function showSection(sectionId, button) {
     document.getElementById('lol-settings').style.display = sectionId === 'lol-settings' ? 'block' : 'none';
     document.getElementById('tft-settings').style.display = sectionId === 'tft-settings' ? 'block' : 'none';
     document.getElementById('mastery-settings').style.display = sectionId === 'mastery-settings' ? 'block' : 'none';
+    document.getElementById('defis-settings').style.display = sectionId === 'defis-settings' ? 'block' : 'none';
     document.getElementById('champselect-pull-settings').style.display = sectionId === 'champselect-pull-settings' ? 'block' : 'none';
     document.getElementById('icon-settings').style.display = sectionId === 'icon-settings' ? 'block' : 'none';
 
@@ -1947,6 +1962,10 @@ def mastery_data():
     )
     if status == 200:
         payload = add_pull_favorite_flags(payload)
+        tracked_challenges, tracked_challenges_error = get_tracked_challenges_for_mastery()
+        payload["trackedChallenges"] = tracked_challenges
+        if tracked_challenges_error:
+            payload["trackedChallengesError"] = tracked_challenges_error
     response = jsonify(payload)
     response.headers["Cache-Control"] = "no-store"
     return response, status

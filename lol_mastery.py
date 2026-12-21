@@ -17,6 +17,7 @@ from mastery_service import (
     get_post_game_mastery_update,
     load_champion_catalog,
 )
+from challenge_service import get_tracked_challenges_for_mastery
 
 
 app = Flask(__name__)
@@ -83,6 +84,16 @@ MASTERY_HTML = """
         #mastery-root .mastery-legend-mark.is-close { color:#facc15; box-shadow:0 0 8px rgba(250,204,21,.2); }
         #mastery-root .mastery-legend-mark.is-selected { color:#22d3ee; }
         #mastery-root .mastery-legend-mark.is-bench { color:#c084fc; }
+        #mastery-root #tracked-challenge-legend { color:#fde68a; }
+        #mastery-root .challenge-flag-legend-item { display:inline-flex; align-items:center; gap:3px; }
+        #mastery-root .challenge-flag-legend-item .challenge-flag { width:18px; height:18px; cursor:default; }
+        #mastery-root .challenge-flag { display:block; width:24px; height:24px; flex:none; color:#38bdf8; cursor:help; }
+        #mastery-root .challenge-flag.is-green { color:#22c55e; }
+        #mastery-root .challenge-flag.is-yellow { color:#facc15; }
+        #mastery-root .challenge-flag.is-orange { color:#fb923c; }
+        #mastery-root .challenge-flag.is-red { color:#ef4444; }
+        #mastery-root #tracked-challenge-status { min-height:0; margin:0; color:#fca5a5; font-size:.82rem; }
+        #mastery-root #tracked-challenge-status:empty { display:none; }
         #mastery-root #list { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--card-size,250px)),1fr)); gap:12px; }
         #mastery-root .card { min-width:0; padding:12px; border:1px solid #334155; border-radius:12px; background:linear-gradient(145deg,rgba(23,39,61,.96),rgba(12,24,40,.96)); box-shadow:0 10px 28px rgba(0,0,0,.18); }
         #mastery-root .card.close { border:2px solid #facc15; box-shadow:0 0 0 2px rgba(250,204,21,.18); }
@@ -166,6 +177,7 @@ MASTERY_HTML = """
             </div>
             <div class="toolbar-secondary">
                 <label class="toolbar-option" id="show-unknown-option" for="show-unknown"><input id="show-unknown" type="checkbox"> IDs inconnus</label>
+                <label class="toolbar-option" for="show-tracked-challenge-marks"><input id="show-tracked-challenge-marks" type="checkbox" checked> Afficher drapeaux des défis</label>
                 <label class="toolbar-option" id="threshold-option" for="xp-threshold">Proche ≤ <input id="xp-threshold" type="number" min="0" step="100" value="1000" aria-label="Seuil de proximité en XP"> XP</label>
                 <label class="toolbar-option card-size-control" for="card-size">
                     Vignettes
@@ -183,15 +195,18 @@ MASTERY_HTML = """
         <p id="pull-favorite-status" role="status" aria-live="polite">♥ Favoris issus de ChampSelectPull.</p>
         <p id="gameflow-status" role="status" aria-live="polite">Actualisation automatique à la fin d’une partie LoL.</p>
         <p id="champion-select-status" role="status" aria-live="polite">Vérification de la sélection de champions…</p>
+        <p id="tracked-challenge-status" role="status" aria-live="polite"></p>
         <div class="mastery-legend" aria-label="Légende des indicateurs">
             <span class="mastery-legend-mark is-close" aria-hidden="true"></span><span>Bordure dorée : proche du niveau suivant</span>
             <span class="mastery-legend-mark is-selected" aria-hidden="true"></span><span>Contour cyan : sélectionné par un allié</span>
             <span class="mastery-legend-mark is-bench" aria-hidden="true"></span><span>Contour violet : disponible sur le banc ARAM</span>
         </div>
+        <div id="tracked-challenge-legend" class="mastery-legend" aria-label="Défis suivis" hidden></div>
         <section id="list" aria-label="Maîtrises des champions"></section>
     </main>
     <script>
         let champions = [];
+        let trackedChallenges = [];
         let visibleChampions = [];
         let selectedChampionIds = new Set();
         let benchChampionIds = new Set();
@@ -217,6 +232,10 @@ MASTERY_HTML = """
         const list = document.getElementById("list");
         const cardSizeControl = document.getElementById("card-size");
         const cardSizeValue = document.getElementById("card-size-value");
+        const trackedChallengeMarksControl = document.getElementById("show-tracked-challenge-marks");
+        const trackedChallengeStatusNode = document.getElementById("tracked-challenge-status");
+        let showTrackedChallengeMarks = localStorage.getItem("mastery-show-challenge-marks") !== "false";
+        trackedChallengeMarksControl.checked = showTrackedChallengeMarks;
 
         function updateCardSize() {
             const size = Number(cardSizeControl.value);
@@ -239,6 +258,69 @@ MASTERY_HTML = """
                 8: "mastery-level-violet",
                 9: "mastery-level-gold"
             })[level] || "mastery-level-basic";
+        }
+
+        function createChallengeFlagIcon(titleText = "") {
+            const namespace = "http://www.w3.org/2000/svg";
+            const icon = document.createElementNS(namespace, "svg");
+            icon.classList.add("challenge-flag");
+            icon.setAttribute("viewBox", "0 0 24 24");
+            icon.setAttribute("focusable", "false");
+            if (titleText) {
+                icon.setAttribute("title", titleText);
+                const title = document.createElementNS(namespace, "title");
+                title.textContent = titleText;
+                icon.append(title);
+            }
+
+            const pole = document.createElementNS(namespace, "path");
+            pole.setAttribute("d", "M5 3v18");
+            pole.setAttribute("fill", "none");
+            pole.setAttribute("stroke", "currentColor");
+            pole.setAttribute("stroke-linecap", "round");
+            pole.setAttribute("stroke-width", "2");
+
+            const flag = document.createElementNS(namespace, "path");
+            flag.setAttribute("d", "M6 4h13l-4 4.5 4 4.5H6z");
+            flag.setAttribute("fill", "currentColor");
+            icon.append(pole, flag);
+            return icon;
+        }
+
+        function challengeFlagColorClass(incompleteCount, totalCount) {
+            if (incompleteCount >= totalCount) return "is-red";
+            const ratio = incompleteCount / totalCount;
+            if (ratio <= 1 / 3) return "is-green";
+            if (ratio <= 2 / 3) return "is-yellow";
+            return "is-orange";
+        }
+
+        function renderTrackedChallengeLegend() {
+            const legend = document.getElementById("tracked-challenge-legend");
+            legend.replaceChildren();
+            legend.hidden = !showTrackedChallengeMarks || trackedChallenges.length === 0;
+            if (legend.hidden) return;
+
+            const colorSteps = [
+                ["is-green", "≤ 33 %"],
+                ["is-yellow", "34–66 %"],
+                ["is-orange", "67–99 %"],
+                ["is-red", "100 %"]
+            ];
+            colorSteps.forEach(([colorClass, labelText]) => {
+                const item = document.createElement("span");
+                item.className = "challenge-flag-legend-item";
+                const flag = createChallengeFlagIcon();
+                flag.classList.add(colorClass);
+                flag.setAttribute("aria-hidden", "true");
+                const label = document.createElement("span");
+                label.textContent = labelText;
+                item.append(flag, label);
+                legend.append(item);
+            });
+            const label = document.createElement("span");
+            label.textContent = "des défis suivis restant à accomplir";
+            legend.append(label);
         }
 
         function render() {
@@ -269,6 +351,7 @@ MASTERY_HTML = """
                 });
             visibleChampions = filtered;
             updateDetailsSwitch();
+            renderTrackedChallengeLegend();
             list.replaceChildren();
             filtered.forEach(champion => {
                 const card = document.createElement("article");
@@ -344,6 +427,23 @@ MASTERY_HTML = """
                 toggle.addEventListener("click", () => toggleMasteryDetails(champion.championId));
                 titleBlock.append(info);
                 heading.append(titleBlock);
+                const incompleteTrackedChallenges = trackedChallenges.filter(challenge =>
+                    Array.isArray(challenge.completedChampionIds)
+                    && !challenge.completedChampionIds.includes(champion.championId)
+                );
+                if (showTrackedChallengeMarks && incompleteTrackedChallenges.length) {
+                    const incompleteNames = incompleteTrackedChallenges
+                        .map(challenge => challenge.name)
+                        .join(", ");
+                    const tooltip = `Défis à accomplir : ${incompleteNames}`;
+                    const challengeFlag = createChallengeFlagIcon(tooltip);
+                    challengeFlag.classList.add(
+                        challengeFlagColorClass(incompleteTrackedChallenges.length, trackedChallenges.length)
+                    );
+                    challengeFlag.setAttribute("role", "img");
+                    challengeFlag.setAttribute("aria-label", tooltip);
+                    heading.append(challengeFlag);
+                }
                 if (champion.isPullFavorite) {
                     const favorite = document.createElement("span");
                     favorite.className = "favorite-mark";
@@ -455,6 +555,13 @@ MASTERY_HTML = """
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
                 if (!Array.isArray(data.champions)) throw new Error("Format des maîtrises invalide.");
+                trackedChallenges = Array.isArray(data.trackedChallenges)
+                    ? data.trackedChallenges
+                    : [];
+                const trackedChallengeError = data.trackedChallengesError || "";
+                trackedChallengeStatusNode.textContent = trackedChallengeError
+                    ? `Défis suivis indisponibles : ${trackedChallengeError}`
+                    : "";
                 const favoriteStatusNode = document.getElementById("pull-favorite-status");
                 favoriteStatusNode.textContent = data.pullFavoritesError
                     || "♥ Favoris issus de ChampSelectPull.";
@@ -654,6 +761,11 @@ MASTERY_HTML = """
         document.getElementById("xp-threshold").addEventListener("input", render);
         cardSizeControl.addEventListener("input", updateCardSize);
         document.getElementById("refresh").addEventListener("click", loadMasteries);
+        trackedChallengeMarksControl.addEventListener("change", () => {
+            showTrackedChallengeMarks = trackedChallengeMarksControl.checked;
+            localStorage.setItem("mastery-show-challenge-marks", String(showTrackedChallengeMarks));
+            render();
+        });
         document.getElementById("details-switch").addEventListener("click", () => {
             const enabled = visibleChampions.length > 0
                 && visibleChampions.every(champion => expandedChampions.has(String(champion.championId)));
@@ -683,6 +795,10 @@ def mastery():
     payload, status = get_mastery_data(CHAMP_NAMES, CHAMP_IMAGES, DD_VERSION)
     if status == 200:
         payload = add_pull_favorite_flags(payload)
+        tracked_challenges, tracked_challenges_error = get_tracked_challenges_for_mastery()
+        payload["trackedChallenges"] = tracked_challenges
+        if tracked_challenges_error:
+            payload["trackedChallengesError"] = tracked_challenges_error
     response = jsonify(payload)
     response.headers["Cache-Control"] = "no-store"
     return response, status

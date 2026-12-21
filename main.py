@@ -19,6 +19,14 @@ def run_mastery_server():
 
 
 def main(open_browser=True):
+    mode = "both" if len(sys.argv) == 1 else sys.argv[1].lower()
+
+    if mode == "defis":
+        print("Lancement LoL Défis uniquement")
+        from defis import run_defis_app
+        run_defis_app()
+        return
+
     from hud_monitor import run_hud
     from skin_randomizer import run_skin_randomizer
 
@@ -27,8 +35,6 @@ def main(open_browser=True):
     except ImportError:
         print("ATTENTION : tft_randomizer.py non trouvé ou non valide")
         run_tft_randomizer = None
-
-    mode = "both" if len(sys.argv) == 1 else sys.argv[1].lower()
 
     if mode in ("both", "all"):
         print("Lancement complet : HUD LoL + Maîtrises + Skin Randomizer + TFT Randomizer")
@@ -94,6 +100,7 @@ def main(open_browser=True):
         print("  python main.py          → tout (HUD + Maîtrises + Skin + TFT)")
         print("  python main.py hud      → HUD LoL et maîtrises")
         print("  python main.py mastery  → LoLMastery seul")
+        print("  python main.py defis    → Défis LoL seuls")
         print("  python main.py champselectpull → ChampSelectPull seul")
         print("  python main.py skin     → random skin LoL seul")
         print("  python main.py tft      → random TFT seul")

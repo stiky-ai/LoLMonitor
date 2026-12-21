@@ -209,6 +209,13 @@ def get_lcu_player_ranked_stats(puuid):
     return payload, status
 
 
+def get_lcu_challenges():
+    return _get_lcu_object(
+        "/lol-challenges/v1/challenges/local-player",
+        "Défis du joueur",
+    )
+
+
 def get_end_game_stats():
     response, error = _get_lcu_response("/lol-end-of-game/v1/eog-stats-block")
     if error:
