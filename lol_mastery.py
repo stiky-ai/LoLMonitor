@@ -100,8 +100,10 @@ MASTERY_HTML = """
         #mastery-root .card.ally-selected { outline:2px solid #22d3ee; outline-offset:1px; }
         #mastery-root .card.ally-bench { outline:2px solid #c084fc; outline-offset:1px; }
         #mastery-root .card.max-level { border-color:#64748b; }
-        #mastery-root .card-head { display:flex; align-items:center; gap:8px; }
+        #mastery-root .card-head { display:flex; flex-direction:column; gap:8px; }
         #mastery-root .card-title { display:flex; align-items:center; gap:8px; flex:1; min-width:0; }
+        #mastery-root .card-indicator-slot { display:grid; width:24px; height:24px; flex:none; place-items:center; }
+        #mastery-root .card-actions { display:flex; align-items:center; justify-content:flex-end; gap:8px; min-height:28px; padding-top:6px; border-top:1px solid rgba(51,65,85,.72); }
         #mastery-root .card img,#mastery-root .fallback { width:64px; height:64px; flex:none; border:1px solid #475569; border-radius:10px; object-fit:cover; background:#0f172a; }
         #mastery-root .fallback { display:grid; place-items:center; color:#94a3b8; font-size:1.6rem; }
         #mastery-root .card-info { display:flex; flex:1; flex-direction:column; align-items:center; gap:6px; min-width:0; }
@@ -427,10 +429,15 @@ MASTERY_HTML = """
                 toggle.addEventListener("click", () => toggleMasteryDetails(champion.championId));
                 titleBlock.append(info);
                 heading.append(titleBlock);
+                const actions = document.createElement("div");
+                actions.className = "card-actions";
                 const incompleteTrackedChallenges = trackedChallenges.filter(challenge =>
                     Array.isArray(challenge.completedChampionIds)
                     && !challenge.completedChampionIds.includes(champion.championId)
                 );
+                const challengeFlagSlot = document.createElement("span");
+                challengeFlagSlot.className = "card-indicator-slot";
+                challengeFlagSlot.setAttribute("aria-hidden", "true");
                 if (showTrackedChallengeMarks && incompleteTrackedChallenges.length) {
                     const incompleteNames = incompleteTrackedChallenges
                         .map(challenge => challenge.name)
@@ -442,18 +449,22 @@ MASTERY_HTML = """
                     );
                     challengeFlag.setAttribute("role", "img");
                     challengeFlag.setAttribute("aria-label", tooltip);
-                    heading.append(challengeFlag);
+                    challengeFlagSlot.removeAttribute("aria-hidden");
+                    challengeFlagSlot.append(challengeFlag);
                 }
+                actions.append(challengeFlagSlot);
+                const favorite = document.createElement("span");
+                favorite.className = "favorite-mark";
+                favorite.setAttribute("aria-hidden", "true");
                 if (champion.isPullFavorite) {
-                    const favorite = document.createElement("span");
-                    favorite.className = "favorite-mark";
                     favorite.textContent = "♥";
+                    favorite.removeAttribute("aria-hidden");
                     favorite.setAttribute("role", "img");
                     favorite.setAttribute("aria-label", "Favori ARAM ChampSelectPull");
                     favorite.title = "Favori ARAM ChampSelectPull";
-                    heading.append(favorite);
                 }
-                heading.append(toggle);
+                actions.append(favorite, toggle);
+                heading.append(actions);
 
                 const details = document.createElement("div");
                 details.className = "mastery-details";

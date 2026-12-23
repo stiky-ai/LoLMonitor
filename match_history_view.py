@@ -336,6 +336,10 @@ HISTORY_HTML = r"""
         #match-history-root .mh-stat-row { display: flex; align-items: center; gap: 8px; margin: 8px 0; color: #cbd5e1; font-size: .78rem; }
         #match-history-root .mh-stat-row .mh-champion-avatar { width: 28px; height: 28px; }
         #match-history-root .mh-stat-row strong { margin-left: auto; color: #f8fafc; white-space: nowrap; }
+        #match-history-root .mh-account-record { max-width: 1500px; margin: 0 auto 12px; padding: 12px; }
+        #match-history-root .mh-account-record > h3 { margin: 0 0 10px; color: #bae6fd; font-size: .95rem; }
+        #match-history-root .mh-account-record .mh-stat-row { flex-wrap: wrap; }
+        #match-history-root .mh-account-record .mh-stat-row strong { font-size: .74rem; }
         #match-history-root .mh-stat-meter { flex: 1; height: 6px; overflow: hidden; border-radius: 99px; background: #243449; }
         #match-history-root .mh-stat-meter i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #0891b2, #67e8f9); }
         #match-history-root .mh-status { min-height: 22px; max-width: 1500px; margin: 0 auto 7px; color: #a5f3fc; font-size: .82rem; }
@@ -428,6 +432,7 @@ HISTORY_HTML = r"""
         <button id="mh-tab-history" type="button" role="tab" aria-selected="true">Parties</button>
         <button id="mh-tab-stats" type="button" role="tab" aria-selected="false">Statistiques · Rewind</button>
     </div>
+    <section id="mh-account-record" class="mh-stats-panel mh-account-record" aria-label="Bilan cumulé du compte"></section>
     <p id="mh-status" class="mh-status" role="status" aria-live="polite">Chargement de l’historique…</p>
     <p id="mh-collector-status" class="mh-status" role="status" aria-live="polite"></p>
     <details class="mh-rank-settings">
@@ -513,6 +518,7 @@ HISTORY_HTML = r"""
             const version = "__DD_VERSION__";
             const listNode = root.querySelector("#mh-games");
             const statsNode = root.querySelector("#mh-stats-screen");
+            const accountRecordNode = root.querySelector("#mh-account-record");
             const statusNode = root.querySelector("#mh-status");
             const collectorStatusNode = root.querySelector("#mh-collector-status");
             const importButton = root.querySelector("#mh-import-lcu");
@@ -1448,6 +1454,76 @@ HISTORY_HTML = r"""
                 }
             }
 
+            function renderAccountRecord(record) {
+                accountRecordNode.replaceChildren();
+                accountRecordNode.append(element("h3", "", "Bilan cumulé du compte"));
+                if (!record.available) {
+                    accountRecordNode.append(element(
+                        "p",
+                        "mh-muted",
+                        "Les compteurs W/L apparaîtront après une fin de partie enregistrée pour ce compte; chaque mode sera ajouté après une partie jouée dans ce mode."
+                    ));
+                    return;
+                }
+
+                const cards = element("div", "mh-stat-cards");
+                [
+                    ["Parties", formatNumber(record.games)],
+                    ["Victoires", formatNumber(record.wins)],
+                    ["Défaites", formatNumber(record.losses)],
+                    ["Taux de victoire", record.winRate === null ? "—" : `${record.winRate.toLocaleString("fr-FR")}%`],
+                ].forEach(([label, value]) => {
+                    const card = element("div", "mh-stat-card");
+                    card.append(element("span", "", label));
+                    card.append(element("strong", "", value));
+                    cards.append(card);
+                });
+                accountRecordNode.append(cards);
+
+                const modesSection = element("section", "mh-stat-section");
+                modesSection.style.marginTop = "10px";
+                modesSection.append(element("h3", "", "Par mode de jeu"));
+                const modes = record.modes || [];
+                if (!modes.length) {
+                    modesSection.append(element("p", "mh-muted", "Aucun compteur de mode disponible."));
+                }
+                modes.forEach(mode => {
+                    const row = element("div", "mh-stat-row");
+                    row.append(element("span", "", mode.mode));
+                    const winRate = mode.winRate === null
+                        ? "—"
+                        : `${mode.winRate.toLocaleString("fr-FR")}%`;
+                    row.append(element(
+                        "strong",
+                        "",
+                        `${formatNumber(mode.games)} · V ${formatNumber(mode.wins)} · D ${formatNumber(mode.losses)} · ${winRate}`
+                    ));
+                    modesSection.append(row);
+                });
+                accountRecordNode.append(modesSection);
+                accountRecordNode.append(element(
+                    "p",
+                    "mh-muted",
+                    "W/L cumulés relevés dans les données de fin de partie du client; indépendants des filtres de l’historique."
+                ));
+            }
+
+            async function loadAccountRecord() {
+                try {
+                    const response = await fetch(apiUrl("/history/api/account-record"), {cache: "no-store"});
+                    const record = await response.json();
+                    if (!response.ok) throw new Error(record.error || `HTTP ${response.status}`);
+                    renderAccountRecord(record);
+                    return true;
+                } catch (error) {
+                    accountRecordNode.replaceChildren(
+                        element("h3", "", "Bilan cumulé du compte"),
+                        element("p", "mh-status is-error", `Impossible de charger le bilan : ${error.message}`)
+                    );
+                    return false;
+                }
+            }
+
             function renderStats(stats) {
                 statsNode.replaceChildren();
                 const featured = (stats.topChampions || [])[0];
@@ -1570,6 +1646,7 @@ HISTORY_HTML = r"""
                         lastSavedAt = status.lastSavedAt;
                         const newMatchSaved = status.state === "saved" && (
                             status.message === "Partie ajoutée à l’historique."
+                            || status.message === "Cette partie est déjà présente dans l’historique."
                             || (
                                 typeof status.message === "string"
                                 && status.message.startsWith("Partie enregistrée;")
@@ -1577,6 +1654,7 @@ HISTORY_HTML = r"""
                         );
                         if (newMatchSaved) {
                             await loadAccounts();
+                            await loadAccountRecord();
                             if (activeView === "history") await loadGames();
                             else await loadStats();
                         }
@@ -1639,6 +1717,7 @@ HISTORY_HTML = r"""
             async function refresh() {
                 try {
                     await loadAccounts();
+                    await loadAccountRecord();
                     await loadRankSettings();
                     await loadCollectorStatus();
                     await loadRankJobStatus();
@@ -1669,6 +1748,7 @@ HISTORY_HTML = r"""
                         if ([...accountSelect.options].some(option => option.value === data.account_key)) {
                             accountSelect.value = data.account_key;
                         }
+                        await loadAccountRecord();
                         refreshSucceeded = activeView === "history"
                             ? await loadGames()
                             : await loadStats();
@@ -1765,7 +1845,12 @@ HISTORY_HTML = r"""
                     rankEnrichButton.disabled = false;
                 }
             });
-            [accountSelect, periodSelect, modeSelect, resultSelect].forEach(select =>
+            accountSelect.addEventListener("change", async () => {
+                await loadAccountRecord();
+                if (activeView === "history") await loadGames();
+                else await loadStats();
+            });
+            [periodSelect, modeSelect, resultSelect].forEach(select =>
                 select.addEventListener("change", () => activeView === "history" ? loadGames() : loadStats())
             );
             moreButton.addEventListener("click", () => {

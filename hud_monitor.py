@@ -35,6 +35,7 @@ from mastery_service import (
 )
 from match_history_service import (
     get_collector_status,
+    get_history_account_record,
     get_history_stats,
     import_lcu_match_history,
     list_history_accounts,
@@ -2157,6 +2158,18 @@ def history_stats():
             if image
             else None
         )
+    response = jsonify(payload)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+@app.route("/history/api/account-record")
+def history_account_record():
+    try:
+        payload = get_history_account_record(
+            account_key=request.args.get("account"),
+        )
+    except (OSError, sqlite3.Error, ValueError, TypeError) as error:
+        return jsonify({"error": f"Impossible de calculer le bilan du compte : {error}"}), 500
     response = jsonify(payload)
     response.headers["Cache-Control"] = "no-store"
     return response

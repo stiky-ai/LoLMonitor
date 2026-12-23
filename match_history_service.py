@@ -149,6 +149,16 @@ def initialize_history_database(db_path=None):
                 ON history_matches(account_key, played_at DESC);
             CREATE INDEX IF NOT EXISTS idx_history_matches_mode_date
                 ON history_matches(account_key, mode_key, played_at DESC);
+            CREATE TABLE IF NOT EXISTS history_mode_records (
+                account_key TEXT NOT NULL,
+                mode_key TEXT NOT NULL,
+                mode_label TEXT NOT NULL,
+                wins INTEGER NOT NULL,
+                losses INTEGER NOT NULL,
+                observed_at TEXT NOT NULL,
+                game_id TEXT NOT NULL,
+                PRIMARY KEY(account_key, mode_key)
+            );
             CREATE TABLE IF NOT EXISTS history_players (
                 id INTEGER PRIMARY KEY,
                 match_id INTEGER NOT NULL REFERENCES history_matches(id) ON DELETE CASCADE,
@@ -702,6 +712,8 @@ def normalize_end_game_stats(
         "local_gold_earned": local_record["gold_earned"] if local_record else None,
         "local_gold_per_minute": local_record["gold_per_minute"] if local_record else None,
         "local_cs": local_record["cs"] if local_record else None,
+        "mode_wins": _integer(local_record["raw"].get("wins")) if local_record else None,
+        "mode_losses": _integer(local_record["raw"].get("losses")) if local_record else None,
         "lp_delta": lp_delta,
         "mastery_points_gained": mastery_points_gained,
         "account_xp_gained": account_xp_gained,
@@ -1617,11 +1629,53 @@ def save_end_game_stats(
                     "lcu",
                     prefer_incoming=True,
                 )
+            _save_history_mode_record(connection, match)
             return False
         match_db_id = cursor.lastrowid
         for player in match["players"]:
             _insert_history_player(connection, match_db_id, player)
+        _save_history_mode_record(connection, match)
     return True
+
+
+def _save_history_mode_record(connection, match):
+    wins = match["mode_wins"]
+    losses = match["mode_losses"]
+    if wins is None or losses is None:
+        return
+
+    existing = connection.execute(
+        """
+        SELECT observed_at FROM history_mode_records
+        WHERE account_key = ? AND mode_key = ?
+        """,
+        (match["account_key"], match["mode_key"]),
+    ).fetchone()
+    if existing is not None and existing["observed_at"] > match["captured_at"]:
+        return
+
+    connection.execute(
+        """
+        INSERT INTO history_mode_records (
+            account_key, mode_key, mode_label, wins, losses, observed_at, game_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(account_key, mode_key) DO UPDATE SET
+            mode_label = excluded.mode_label,
+            wins = excluded.wins,
+            losses = excluded.losses,
+            observed_at = excluded.observed_at,
+            game_id = excluded.game_id
+        """,
+        (
+            match["account_key"],
+            match["mode_key"],
+            match["mode_label"],
+            wins,
+            losses,
+            match["captured_at"],
+            match["game_id"],
+        ),
+    )
 
 
 def _player_from_row(row):
@@ -2310,6 +2364,65 @@ def get_history_stats(account_key=None, days=None, mode=None, db_path=None):
     }
 
 
+def get_history_account_record(account_key=None, db_path=None):
+    empty_record = {
+        "available": False,
+        "games": 0,
+        "wins": 0,
+        "losses": 0,
+        "winRate": None,
+        "modes": [],
+    }
+    if account_key is None or not str(account_key).strip():
+        return empty_record
+
+    initialize_history_database(db_path)
+    with _database(db_path) as connection:
+        rows = connection.execute(
+            """
+            SELECT mode_key, mode_label, wins, losses
+            FROM history_mode_records
+            WHERE account_key = ?
+            """,
+            (str(account_key),),
+        ).fetchall()
+
+    modes_by_key = {}
+    for row in rows:
+        mode_key, mode_label = _canonicalize_mode(
+            row["mode_key"],
+            row["mode_label"] or row["mode_key"],
+        )
+        mode = modes_by_key.setdefault(
+            mode_key,
+            {"mode": mode_label, "wins": 0, "losses": 0},
+        )
+        mode["wins"] += row["wins"]
+        mode["losses"] += row["losses"]
+
+    modes = []
+    for mode in modes_by_key.values():
+        games = mode["wins"] + mode["losses"]
+        modes.append({
+            **mode,
+            "games": games,
+            "winRate": round(mode["wins"] * 100 / games, 1) if games else None,
+        })
+    modes.sort(key=lambda mode: (-mode["games"], mode["mode"]))
+
+    wins = sum(mode["wins"] for mode in modes)
+    losses = sum(mode["losses"] for mode in modes)
+    games = wins + losses
+    return {
+        "available": bool(modes),
+        "games": games,
+        "wins": wins,
+        "losses": losses,
+        "winRate": round(wins * 100 / games, 1) if games else None,
+        "modes": modes,
+    }
+
+
 def _set_collector_status(state, message, error=None, saved_at=None):
     with _COLLECTOR_LOCK:
         _COLLECTOR_STATUS.update({
@@ -2518,7 +2631,11 @@ def _collector_loop():
                         if saved:
                             _set_collector_status("saved", "Partie ajoutée à l’historique.", saved_at=saved_at)
                         else:
-                            _set_collector_status("saved", "Cette partie est déjà présente dans l’historique.")
+                            _set_collector_status(
+                                "saved",
+                                "Cette partie est déjà présente dans l’historique.",
+                                saved_at=saved_at,
+                            )
                         _schedule_match_rank_capture(
                             pending_stats,
                             fallback_account_key=fallback_account_key,

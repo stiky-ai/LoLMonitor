@@ -250,6 +250,9 @@ class MatchHistoryRouteTests(unittest.TestCase):
     def test_history_api_returns_games_players_and_aggregates(self):
         games_response = self.client.get("/history/api/games?account=101")
         stats_response = self.client.get("/history/api/stats?account=101")
+        record_response = self.client.get(
+            "/history/api/account-record?account=101&days=7&mode=aram"
+        )
 
         self.assertEqual(games_response.status_code, 200)
         game_data = games_response.get_json()
@@ -259,6 +262,13 @@ class MatchHistoryRouteTests(unittest.TestCase):
         self.assertEqual(game_data["games"][0]["players"][0]["championName"], "Caitlyn")
         self.assertEqual(stats_response.status_code, 200)
         self.assertEqual(stats_response.get_json()["games"], 1)
+        self.assertEqual(record_response.status_code, 200)
+        self.assertEqual(
+            (record_response.get_json()["games"],
+             record_response.get_json()["wins"],
+             record_response.get_json()["losses"]),
+            (1176, 615, 561),
+        )
 
     def test_history_api_recalculates_only_the_selected_local_match(self):
         payload = game_payload()

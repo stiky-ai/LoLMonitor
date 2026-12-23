@@ -32,6 +32,8 @@ def game_payload():
                     {
                         "summonerId": 101,
                         "summonerName": "LocalSummoner",
+                        "wins": 615,
+                        "losses": 561,
                         "championId": 67,
                         "detectedTeamPosition": "BOTTOM",
                         "profileIconId": 123,
@@ -118,6 +120,8 @@ class MatchHistoryNormalizationTests(unittest.TestCase):
         self.assertEqual(match["account_key"], "101")
         self.assertEqual(match["account_name"], "LocalSummoner")
         self.assertEqual(match["mode_key"], "ranked_solo")
+        self.assertEqual(match["mode_wins"], 615)
+        self.assertEqual(match["mode_losses"], 561)
         self.assertEqual(match["result"], "WIN")
         self.assertEqual(match["local_role"], "BOTTOM")
         self.assertEqual(match["local_kills"], 8)
@@ -898,6 +902,97 @@ class MatchHistoryStorageTests(unittest.TestCase):
             "winRate": 50.0,
         })
         self.assertEqual(stats["modes"][0]["mode"], "Classé · Solo/Duo")
+
+    def test_account_mode_record_uses_latest_snapshots_and_sums_modes(self):
+        first_solo = game_payload()
+        match_history_service.save_end_game_stats(
+            first_solo,
+            captured_at="2026-01-01T00:00:00+00:00",
+            db_path=self.db_path,
+        )
+
+        latest_solo = game_payload()
+        latest_solo["gameId"] = 987655
+        latest_solo["teams"][0]["players"][0]["wins"] = 616
+        match_history_service.save_end_game_stats(
+            latest_solo,
+            captured_at="2026-01-02T00:00:00+00:00",
+            db_path=self.db_path,
+        )
+
+        stale_solo = game_payload()
+        stale_solo["gameId"] = 987656
+        stale_solo["teams"][0]["players"][0]["losses"] = 562
+        match_history_service.save_end_game_stats(
+            stale_solo,
+            captured_at="2026-01-01T12:00:00+00:00",
+            db_path=self.db_path,
+        )
+
+        aram = game_payload()
+        aram.update({
+            "gameId": 987657,
+            "gameMode": "ARAM",
+            "queueType": "ARAM_UNRANKED_5x5",
+            "queueId": 450,
+        })
+        aram["teams"][0]["players"][0]["wins"] = 8
+        aram["teams"][0]["players"][0]["losses"] = 5
+        match_history_service.save_end_game_stats(
+            aram,
+            captured_at="2026-01-03T00:00:00+00:00",
+            db_path=self.db_path,
+        )
+
+        another_account = game_payload()
+        another_account["gameId"] = 987658
+        another_account["summonerId"] = 303
+        another_account["teams"][0]["players"][0]["summonerId"] = 303
+        another_account["teams"][0]["players"][0]["wins"] = 99
+        another_account["teams"][0]["players"][0]["losses"] = 1
+        match_history_service.save_end_game_stats(
+            another_account,
+            captured_at="2026-01-04T00:00:00+00:00",
+            db_path=self.db_path,
+        )
+
+        record = match_history_service.get_history_account_record(
+            account_key="101",
+            db_path=self.db_path,
+        )
+        self.assertEqual(
+            (record["games"], record["wins"], record["losses"], record["winRate"]),
+            (1190, 624, 566, 52.4),
+        )
+        modes = {mode["mode"]: mode for mode in record["modes"]}
+        self.assertEqual(
+            (modes["Classé · Solo/Duo"]["wins"], modes["Classé · Solo/Duo"]["losses"]),
+            (616, 561),
+        )
+        self.assertEqual(
+            (modes["ARAM"]["games"], modes["ARAM"]["wins"], modes["ARAM"]["losses"]),
+            (13, 8, 5),
+        )
+        isolated_record = match_history_service.get_history_account_record(
+            account_key="303",
+            db_path=self.db_path,
+        )
+        self.assertEqual((isolated_record["wins"], isolated_record["losses"]), (99, 1))
+
+    def test_account_mode_record_is_unavailable_without_client_counters(self):
+        payload = game_payload()
+        payload["teams"][0]["players"][0].pop("wins")
+        payload["teams"][0]["players"][0].pop("losses")
+        match_history_service.save_end_game_stats(payload, db_path=self.db_path)
+
+        record = match_history_service.get_history_account_record(
+            account_key="101",
+            db_path=self.db_path,
+        )
+
+        self.assertFalse(record["available"])
+        self.assertEqual(record["games"], 0)
+        self.assertEqual(record["modes"], [])
 
     def test_import_is_idempotent_marks_provenance_and_lcu_enriches_exact_match(self):
         record = {
