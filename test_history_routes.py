@@ -273,6 +273,184 @@ class MatchHistoryRouteTests(unittest.TestCase):
         self.assertEqual(len(ranked_segments), 1)
         self.assertEqual(ranked_segments[0]["modeKey"], "ranked_solo")
 
+    def test_history_api_filters_by_local_champion_and_exposes_catalog(self):
+        payload = game_payload()
+        payload["gameId"] = 987655
+        payload["teams"][0]["players"][0]["championId"] = 22
+        match_history_service.save_end_game_stats(payload)
+
+        with patch.object(hud_monitor, "MASTERY_CHAMP_NAMES", {67: "Caitlyn", 22: "Ashe"}):
+            with patch.object(
+                hud_monitor,
+                "MASTERY_CHAMP_IMAGES",
+                {67: "Caitlyn.png", 22: "Ashe.png"},
+            ):
+                catalog_response = self.client.get("/history/api/champions")
+
+        games_response = self.client.get(
+            "/history/api/games?account=101&champion_id=22"
+        )
+        invalid_response = self.client.get(
+            "/history/api/games?account=101&champion_id=invalid"
+        )
+
+        self.assertEqual(catalog_response.status_code, 200)
+        self.assertEqual(
+            [champion["name"] for champion in catalog_response.get_json()["champions"]],
+            ["Ashe", "Caitlyn"],
+        )
+        self.assertEqual(
+            catalog_response.get_json()["champions"][0]["image"].rsplit("/", 1)[-1],
+            "Ashe.png",
+        )
+        self.assertEqual(games_response.status_code, 200)
+        self.assertEqual(games_response.get_json()["total"], 1)
+        self.assertEqual(games_response.get_json()["games"][0]["local_champion_id"], 22)
+        self.assertEqual(invalid_response.status_code, 400)
+
+    def test_history_player_catalog_and_filter_require_all_selected_players(self):
+        solo_friend = game_payload()
+        solo_friend["gameId"] = 987655
+        solo_friend["teams"][0]["players"][1].update({
+            "summonerId": 103,
+            "summonerName": "SoloFriend",
+            "gameName": "SoloFriend",
+            "tagLine": "EUW",
+        })
+        match_history_service.save_end_game_stats(solo_friend)
+
+        both_friends = game_payload()
+        both_friends["gameId"] = 987656
+        both_friends["teams"][0]["players"].append({
+            "summonerId": 103,
+            "summonerName": "SoloFriend",
+            "gameName": "SoloFriend",
+            "tagLine": "EUW",
+            "championId": 22,
+            "items": [],
+            "stats": {},
+        })
+        match_history_service.save_end_game_stats(both_friends)
+
+        another_both = game_payload()
+        another_both["gameId"] = 987657
+        another_both["teams"][0]["players"].append({
+            "summonerId": 103,
+            "summonerName": "SoloFriend",
+            "gameName": "SoloFriend",
+            "tagLine": "EUW",
+            "championId": 22,
+            "items": [],
+            "stats": {},
+        })
+        match_history_service.save_end_game_stats(another_both)
+
+        name_collision = game_payload()
+        name_collision["gameId"] = 987658
+        name_collision["teams"][0]["players"].append({
+            "summonerId": 104,
+            "summonerName": "SoloFriend",
+            "gameName": "DifferentFriend",
+            "tagLine": "EUW",
+            "championId": 22,
+            "items": [],
+            "stats": {},
+        })
+        match_history_service.save_end_game_stats(name_collision)
+
+        custom_game = game_payload()
+        custom_game["gameId"] = 987659
+        custom_game["gameType"] = "CUSTOM_GAME"
+        custom_game["teams"][0]["players"][1].update({
+            "summonerId": 105,
+            "summonerName": "CustomFriend",
+            "gameName": "CustomFriend",
+            "tagLine": "EUW",
+        })
+        match_history_service.save_end_game_stats(custom_game)
+
+        practice_game = game_payload()
+        practice_game["gameId"] = 987660
+        practice_game["gameMode"] = "PRACTICETOOL"
+        practice_game["queueType"] = None
+        practice_game["queueId"] = 0
+        practice_game["teams"][0]["players"][1].update({
+            "summonerId": 106,
+            "summonerName": "PracticeFriend",
+            "gameName": "PracticeFriend",
+            "tagLine": "EUW",
+        })
+        match_history_service.save_end_game_stats(practice_game)
+
+        bot_game = game_payload()
+        bot_game["gameId"] = 987661
+        bot_game["teams"][0]["players"][1].update({
+            "summonerId": 107,
+            "summonerName": "BotFriend",
+            "gameName": "BotFriend",
+            "tagLine": "EUW",
+            "isBot": True,
+        })
+        match_history_service.save_end_game_stats(bot_game)
+
+        nickname_only_game = game_payload()
+        nickname_only_game["gameId"] = 987662
+        nickname_only = nickname_only_game["teams"][0]["players"][1]
+        nickname_only.pop("summonerId")
+        nickname_only["summonerName"] = "NicknameOnly"
+        nickname_only.pop("gameName", None)
+        nickname_only.pop("tagLine", None)
+        match_history_service.save_end_game_stats(nickname_only_game)
+
+        identity_only_game = game_payload()
+        identity_only_game["gameId"] = 987663
+        identity_only = identity_only_game["teams"][0]["players"][1]
+        identity_only.pop("summonerId")
+        identity_only.pop("summonerName")
+        identity_only.pop("gameName", None)
+        identity_only.pop("tagLine", None)
+        identity_only["puuid"] = "identity-without-nickname"
+        match_history_service.save_end_game_stats(identity_only_game)
+
+        catalog_response = self.client.get("/history/api/players?account=101")
+        catalog = catalog_response.get_json()
+        enemy = next(player for player in catalog["players"] if player["name"] == "EnemyCarry#EUW")
+        friend = next(player for player in catalog["players"] if player["name"] == "SoloFriend#EUW")
+        games_response = self.client.get(
+            "/history/api/games",
+            query_string={
+                "account": "101",
+                "player": [enemy["playerKey"], friend["playerKey"]],
+                "limit": "1",
+                "offset": "1",
+            },
+        )
+        too_many_response = self.client.get(
+            "/history/api/games",
+            query_string={
+                "account": "101",
+                "player": [enemy["playerKey"]] * 5,
+            },
+        )
+
+        self.assertEqual(catalog_response.status_code, 200)
+        self.assertEqual(len(catalog["topPlayers"]), 3)
+        self.assertEqual(enemy["gamesPlayed"], 4)
+        self.assertEqual(friend["gamesPlayed"], 3)
+        self.assertNotIn("LocalSummoner", [player["name"] for player in catalog["players"]])
+        suggested_names = [player["name"] for player in catalog["players"]]
+        self.assertNotIn("CustomFriend#EUW", suggested_names)
+        self.assertNotIn("PracticeFriend#EUW", suggested_names)
+        self.assertNotIn("BotFriend#EUW", suggested_names)
+        self.assertNotIn("NicknameOnly", suggested_names)
+        self.assertNotIn("identity-without-nickname", suggested_names)
+        self.assertEqual(games_response.status_code, 200)
+        games = games_response.get_json()
+        self.assertEqual(games["total"], 2)
+        self.assertEqual(len(games["games"]), 1)
+        self.assertEqual(games["games"][0]["game_id"], "987656")
+        self.assertEqual(too_many_response.status_code, 400)
+
     def test_history_api_accepts_inclusive_custom_date_filters(self):
         played_date = match_history_service.list_history_games(
             account_key="101",
@@ -598,15 +776,22 @@ class MatchHistoryRouteTests(unittest.TestCase):
             mastery_response = self.client.get("/post-game-mastery-update")
 
         self.assertEqual(panel_response.status_code, 200)
-        self.assertIn("match-history-root", panel_response.get_data(as_text=True))
-        self.assertIn('id="mh-import-lcu"', panel_response.get_data(as_text=True))
-        self.assertIn('id="mh-segment"', panel_response.get_data(as_text=True))
-        self.assertIn('id="mh-start-date"', panel_response.get_data(as_text=True))
-        self.assertIn('allSegmentsOption.value = "";', panel_response.get_data(as_text=True))
-        self.assertIn("Recalculer cette partie", panel_response.get_data(as_text=True))
-        self.assertIn('source === "lcu_history"', panel_response.get_data(as_text=True))
-        self.assertIn("mh-gold-column strong", panel_response.get_data(as_text=True))
-        self.assertNotIn("__DD_VERSION__", panel_response.get_data(as_text=True))
+        panel_html = panel_response.get_data(as_text=True)
+        self.assertIn("match-history-root", panel_html)
+        self.assertIn('id="mh-import-lcu"', panel_html)
+        self.assertIn('id="mh-segment"', panel_html)
+        self.assertIn('id="mh-start-date"', panel_html)
+        self.assertIn('<label for="mh-start-date">Début</label>', panel_html)
+        self.assertIn('<label for="mh-end-date">Fin</label>', panel_html)
+        self.assertIn('<details class="mh-filter-panel">', panel_html)
+        self.assertIn('<details id="mh-player-filter" class="mh-player-filter">', panel_html)
+        self.assertIn('fetch(`/history/api/players?', panel_html)
+        self.assertLess(panel_html.index('<div class="mh-champion-filter">'), panel_html.index('<div class="mh-mode-legend"'))
+        self.assertIn('allSegmentsOption.value = "";', panel_html)
+        self.assertIn("Recalculer cette partie", panel_html)
+        self.assertIn('source === "lcu_history"', panel_html)
+        self.assertIn("mh-gold-column strong", panel_html)
+        self.assertNotIn("__DD_VERSION__", panel_html)
         self.assertEqual(mastery_response.status_code, 200)
         self.assertEqual(mastery_response.get_json(), {"available": False})
 

@@ -2079,6 +2079,106 @@ def list_history_accounts(db_path=None):
     return [dict(row) for row in rows]
 
 
+def _contains_bot_flag(value):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if _key(key) in ("bot", "isbot") and item is True:
+                return True
+            if _contains_bot_flag(item):
+                return True
+    elif isinstance(value, list):
+        return any(_contains_bot_flag(item) for item in value)
+    return False
+
+
+def _history_player_groups(account_key, db_path=None):
+    account_key = _identity_value(account_key)
+    if account_key is None:
+        return []
+
+    with _database(db_path) as connection:
+        rows = connection.execute(
+            """
+            SELECT hp.puuid, hp.summoner_id, hp.summoner_name, hp.riot_id,
+                   hp.player_json, hm.id AS match_id
+            FROM history_players hp
+            JOIN history_matches hm ON hm.id = hp.match_id
+            WHERE hm.account_key = ?
+              AND UPPER(COALESCE(hm.game_type, '')) NOT LIKE '%CUSTOM%'
+              AND LOWER(COALESCE(hm.mode_key, '')) NOT IN ('practice_tool', 'practicetool')
+            ORDER BY hm.played_at DESC, hm.id DESC, hp.player_index
+            """,
+            (account_key,),
+        ).fetchall()
+
+    groups = []
+    for row in rows:
+        player = {
+            field: _identity_value(row[field])
+            for field in ("puuid", "summoner_id", "summoner_name", "riot_id")
+        }
+        raw_player = _read_json_value(row["player_json"], {})
+        if (
+            not (player["puuid"] or player["summoner_id"] or player["riot_id"])
+            or not (player["riot_id"] or player["summoner_name"])
+            or (isinstance(raw_player, dict) and raw_player.get("is_local") is True)
+            or _contains_bot_flag(raw_player)
+            or player["summoner_id"] == account_key
+        ):
+            continue
+
+        matches = [
+            group for group in groups
+            if _match_player_identity_matches(group, player)
+        ]
+        if len(matches) > 1:
+            continue
+        if matches:
+            group = matches[0]
+            for field, value in player.items():
+                if not group[field] and value:
+                    group[field] = value
+        else:
+            group = dict(player)
+            group["match_ids"] = set()
+            groups.append(group)
+        group["match_ids"].add(row["match_id"])
+
+    for group in groups:
+        if group["puuid"]:
+            group["player_key"] = f"puuid:{group['puuid']}"
+        elif group["summoner_id"]:
+            group["player_key"] = f"summoner_id:{group['summoner_id']}"
+        elif group["riot_id"]:
+            group["player_key"] = f"riot_id:{group['riot_id'].casefold()}"
+        else:
+            group["player_key"] = f"name:{group['summoner_name'].casefold()}"
+        group["games_played"] = len(group["match_ids"])
+        group["display_name"] = group["riot_id"] or group["summoner_name"]
+    groups.sort(
+        key=lambda group: (
+            -group["games_played"],
+            group["display_name"].casefold(),
+        )
+    )
+    return groups
+
+
+def list_history_players(account_key=None, db_path=None):
+    initialize_history_database(db_path)
+    groups = _history_player_groups(account_key, db_path=db_path)
+    players = [
+        {
+            "playerKey": group["player_key"],
+            "name": group["display_name"],
+            "riotId": group["riot_id"],
+            "gamesPlayed": group["games_played"],
+        }
+        for group in groups
+    ]
+    return {"players": players, "topPlayers": players[:5]}
+
+
 def _ranked_segments(connection, account_key):
     if not account_key:
         return []
@@ -2235,6 +2335,7 @@ def _history_filters(
     end_date=None,
     segment_id=None,
     db_path=None,
+    champion_id=None,
 ):
     clauses = []
     params = []
@@ -2267,6 +2368,15 @@ def _history_filters(
     if result in ("WIN", "LOSS"):
         clauses.append("result = ?")
         params.append(result)
+    if champion_id is not None and str(champion_id).strip():
+        try:
+            champion_id = int(champion_id)
+        except (TypeError, ValueError) as error:
+            raise ValueError("L’identifiant du champion est invalide.") from error
+        if champion_id <= 0:
+            raise ValueError("L’identifiant du champion est invalide.")
+        clauses.append("local_champion_id = ?")
+        params.append(champion_id)
     parsed_start = _history_date(start_date, "du début")
     parsed_end = _history_date(end_date, "de fin")
     if parsed_start and parsed_end and parsed_start > parsed_end:
@@ -2327,10 +2437,20 @@ def list_history_games(
     start_date=None,
     end_date=None,
     segment_id=None,
+    champion_id=None,
+    player_keys=None,
 ):
     initialize_history_database(db_path)
-    limit = min(_MAX_PAGE_SIZE, max(1, _integer(limit) or _DEFAULT_PAGE_SIZE))
-    offset = max(0, _integer(offset) or 0)
+    try:
+        parsed_limit = int(limit) if isinstance(limit, str) else _integer(limit)
+    except ValueError:
+        parsed_limit = None
+    try:
+        parsed_offset = int(offset) if isinstance(offset, str) else _integer(offset)
+    except ValueError:
+        parsed_offset = None
+    limit = min(_MAX_PAGE_SIZE, max(1, parsed_limit or _DEFAULT_PAGE_SIZE))
+    offset = max(0, parsed_offset or 0)
     clauses, params = _history_filters(
         account_key,
         mode,
@@ -2340,7 +2460,46 @@ def list_history_games(
         end_date,
         segment_id,
         db_path,
+        champion_id,
     )
+    if isinstance(player_keys, str):
+        player_keys = [player_keys]
+    player_keys = list(player_keys or [])
+    if len(player_keys) > 4:
+        raise ValueError("Vous pouvez filtrer au maximum quatre joueurs supplémentaires.")
+    player_keys = [str(key).strip() for key in player_keys]
+    if any(not key for key in player_keys):
+        raise ValueError("L’identifiant d’un joueur sélectionné est invalide.")
+    if player_keys:
+        if not account_key:
+            raise ValueError("Un compte doit être sélectionné pour filtrer par joueurs.")
+        groups_by_key = {
+            group["player_key"]: group
+            for group in _history_player_groups(account_key, db_path=db_path)
+        }
+        for player_key in dict.fromkeys(player_keys):
+            group = groups_by_key.get(player_key)
+            if group is None:
+                raise ValueError("Un joueur sélectionné n’existe plus dans cet historique.")
+            identity_cases = []
+            identity_params = []
+            for field in ("puuid", "summoner_id", "riot_id", "summoner_name"):
+                value = group[field]
+                comparison = f"hp.{field} = ?"
+                if field in ("riot_id", "summoner_name"):
+                    comparison = f"LOWER(hp.{field}) = ?"
+                    value = value.casefold() if value else None
+                identity_cases.append(
+                    f"WHEN hp.{field} IS NOT NULL AND ? IS NOT NULL THEN {comparison}"
+                )
+                identity_params.extend((group[field], value))
+            clauses.append(
+                "EXISTS (SELECT 1 FROM history_players hp "
+                "WHERE hp.match_id = history_matches.id AND CASE "
+                + " ".join(identity_cases)
+                + " ELSE 0 END = 1)"
+            )
+            params.extend(identity_params)
     where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
     with _database(db_path) as connection:
         total = connection.execute(

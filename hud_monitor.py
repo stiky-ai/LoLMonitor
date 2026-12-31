@@ -40,6 +40,7 @@ from match_history_service import (
     import_lcu_match_history,
     list_history_accounts,
     list_history_games,
+    list_history_players,
     repair_history_game,
     start_history_collector,
 )
@@ -2030,6 +2031,29 @@ def history_augment_catalog():
     response.headers["Cache-Control"] = "public, max-age=86400"
     return response
 
+
+@app.route("/history/api/champions")
+def history_champion_catalog():
+    if not MASTERY_CHAMP_NAMES:
+        return jsonify({"error": "Catalogue des champions indisponible."}), 502
+    champions = [
+        {
+            "championId": champion_id,
+            "name": name,
+            "image": (
+                f"https://ddragon.leagueoflegends.com/cdn/{MASTERY_DD_VERSION}/img/champion/{MASTERY_CHAMP_IMAGES[champion_id]}"
+                if champion_id in MASTERY_CHAMP_IMAGES
+                else None
+            ),
+        }
+        for champion_id, name in MASTERY_CHAMP_NAMES.items()
+    ]
+    champions.sort(key=lambda champion: champion["name"].casefold())
+    response = jsonify({"champions": champions})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 def _usable_history_champion_name(name):
     if not isinstance(name, str):
         return None
@@ -2080,6 +2104,18 @@ def history_accounts():
     response.headers["Cache-Control"] = "no-store"
     return response
 
+
+@app.route("/history/api/players")
+def history_players():
+    try:
+        payload = list_history_players(request.args.get("account"))
+    except (OSError, sqlite3.Error, TypeError) as error:
+        return jsonify({"error": f"Impossible de lire les joueurs de l’historique : {error}"}), 500
+    response = jsonify(payload)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @app.route("/history/api/games")
 def history_games():
     try:
@@ -2093,6 +2129,8 @@ def history_games():
             start_date=request.args.get("start_date"),
             end_date=request.args.get("end_date"),
             segment_id=request.args.get("segment_id"),
+            champion_id=request.args.get("champion_id"),
+            player_keys=request.args.getlist("player"),
         )
     except ValueError as error:
         return jsonify({"error": str(error)}), 400

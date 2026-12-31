@@ -602,6 +602,49 @@ class MatchHistoryStorageTests(unittest.TestCase):
         self.assertEqual(custom_date_games["games"][0]["game_id"], "2002")
         self.assertEqual(custom_date_stats["games"], 1)
 
+    def test_champion_filter_applies_before_history_pagination(self):
+        games = (
+            (4001, 67, "2025-06-01T12:00:00+00:00"),
+            (4002, 22, "2025-06-02T12:00:00+00:00"),
+            (4003, 67, "2025-06-03T12:00:00+00:00"),
+        )
+        for game_id, champion_id, played_at in games:
+            payload = game_payload()
+            payload["gameId"] = game_id
+            payload["gameCreation"] = int(datetime.fromisoformat(played_at).timestamp() * 1000)
+            payload["teams"][0]["players"][0]["championId"] = champion_id
+            match_history_service.save_end_game_stats(
+                payload,
+                captured_at=played_at,
+                db_path=self.db_path,
+            )
+
+        first_page = match_history_service.list_history_games(
+            account_key="101",
+            champion_id=67,
+            limit=1,
+            offset=0,
+            db_path=self.db_path,
+        )
+        second_page = match_history_service.list_history_games(
+            account_key="101",
+            champion_id=67,
+            limit=1,
+            offset=1,
+            db_path=self.db_path,
+        )
+
+        self.assertEqual(first_page["total"], 2)
+        self.assertEqual(second_page["total"], 2)
+        self.assertEqual(first_page["games"][0]["game_id"], "4003")
+        self.assertEqual(second_page["games"][0]["game_id"], "4001")
+        with self.assertRaisesRegex(ValueError, "champion est invalide"):
+            match_history_service.list_history_games(
+                account_key="101",
+                champion_id="invalid",
+                db_path=self.db_path,
+            )
+
     def test_ranked_observation_migration_backfills_existing_end_game_counters(self):
         self._save_ranked_match(
             3001, "ranked_solo", 12, 9, "2025-03-01T12:00:00+00:00"
