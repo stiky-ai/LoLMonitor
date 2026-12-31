@@ -59,6 +59,7 @@ HISTORY_HTML = r"""
         #match-history-root button:hover { border-color: #3b82f6; background: #16263b; }
         #match-history-root button:focus-visible,
         #match-history-root select:focus-visible,
+        #match-history-root input:focus-visible,
         #match-history-root a:focus-visible { outline: 2px solid var(--mh-cyan); outline-offset: 2px; }
         #match-history-root .mh-tabs { display: flex; gap: 7px; margin: 0 auto 14px; max-width: 1500px; }
         #match-history-root .mh-tabs button { color: #b6c4d5; font-weight: 750; }
@@ -76,13 +77,16 @@ HISTORY_HTML = r"""
         #match-history-root .mh-mode-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
         #match-history-root .mh-toolbar {
             display: grid;
-            grid-template-columns: minmax(0, 1.8fr) repeat(3, minmax(0, 1fr));
+            grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
             align-items: center;
             gap: 8px;
             margin: 0 auto 12px;
             max-width: 1500px;
         }
         #match-history-root .mh-toolbar select {
+            width: 100%; min-width: 0; padding: 0 8px; font-size: .82rem;
+        }
+        #match-history-root .mh-toolbar input {
             width: 100%; min-width: 0; padding: 0 8px; font-size: .82rem;
         }
         #match-history-root .mh-rank-settings {
@@ -478,6 +482,11 @@ HISTORY_HTML = r"""
             <option value="30">30 derniers jours</option>
             <option value="90">90 derniers jours</option>
         </select>
+        <select id="mh-segment" aria-label="Segment classé">
+            <option value="">Tous les segments</option>
+        </select>
+        <input id="mh-start-date" type="date" aria-label="Date de début">
+        <input id="mh-end-date" type="date" aria-label="Date de fin">
         <select id="mh-mode" aria-label="Mode de jeu">
             <option value="all">Tous les modes</option>
             <option value="ranked_solo">Classé · Solo/Duo</option>
@@ -525,6 +534,9 @@ HISTORY_HTML = r"""
             const rankSettingsStatusNode = root.querySelector("#mh-rank-settings-status");
             const accountSelect = root.querySelector("#mh-account");
             const periodSelect = root.querySelector("#mh-period");
+            const segmentSelect = root.querySelector("#mh-segment");
+            const startDateInput = root.querySelector("#mh-start-date");
+            const endDateInput = root.querySelector("#mh-end-date");
             const modeSelect = root.querySelector("#mh-mode");
             const resultSelect = root.querySelector("#mh-result");
             const moreButton = root.querySelector("#mh-more");
@@ -555,6 +567,9 @@ HISTORY_HTML = r"""
                 expandedGameIds.clear();
                 expandLatestGameAfterLoad = true;
                 periodSelect.value = "";
+                segmentSelect.value = "";
+                startDateInput.value = "";
+                endDateInput.value = "";
                 modeSelect.value = "all";
                 resultSelect.value = "all";
                 if (gamesLoaded) root.querySelector("#mh-tab-history").click();
@@ -571,10 +586,21 @@ HISTORY_HTML = r"""
                 const params = new URLSearchParams();
                 if (accountSelect.value) params.set("account", accountSelect.value);
                 if (includeFilters) {
-                    if (periodSelect.value) params.set("days", periodSelect.value);
+                    appendPeriodFilters(params);
                     if (modeSelect.value !== "all") params.set("mode", modeSelect.value);
                 }
                 return `${path}?${params.toString()}`;
+            }
+
+            function appendPeriodFilters(params) {
+                if (segmentSelect.value) {
+                    params.set("segment_id", segmentSelect.value);
+                } else if (startDateInput.value || endDateInput.value) {
+                    if (startDateInput.value) params.set("start_date", startDateInput.value);
+                    if (endDateInput.value) params.set("end_date", endDateInput.value);
+                } else if (periodSelect.value) {
+                    params.set("days", periodSelect.value);
+                }
             }
 
             function setStatus(message, isError = false) {
@@ -1438,7 +1464,7 @@ HISTORY_HTML = r"""
                     params.set("limit", String(pageSize));
                     params.set("offset", String(offset));
                     if (accountSelect.value) params.set("account", accountSelect.value);
-                    if (periodSelect.value) params.set("days", periodSelect.value);
+                    appendPeriodFilters(params);
                     if (modeSelect.value !== "all") params.set("mode", modeSelect.value);
                     if (resultSelect.value !== "all") params.set("result", resultSelect.value);
                     const response = await fetch(`/history/api/games?${params.toString()}`, {cache: "no-store"});
@@ -1457,12 +1483,27 @@ HISTORY_HTML = r"""
             function renderAccountRecord(record) {
                 accountRecordNode.replaceChildren();
                 accountRecordNode.append(element("h3", "", "Bilan cumulé du compte"));
+                const rankedSegments = record.rankedSegments || [];
+                const selectedSegment = segmentSelect.value;
+                const allSegmentsOption = element("option", "", "Tous les segments");
+                allSegmentsOption.value = "";
+                segmentSelect.replaceChildren(allSegmentsOption);
+                rankedSegments.forEach(segment => {
+                    const option = document.createElement("option");
+                    option.value = segment.id;
+                    option.textContent = `${segment.mode} · segment ${segment.segment} · ${displayIsoDate(segment.startDate)} – ${displayIsoDate(segment.endDate)}`;
+                    segmentSelect.append(option);
+                });
+                if (rankedSegments.some(segment => segment.id === selectedSegment)) {
+                    segmentSelect.value = selectedSegment;
+                }
                 if (!record.available) {
                     accountRecordNode.append(element(
                         "p",
                         "mh-muted",
                         "Les compteurs W/L apparaîtront après une fin de partie enregistrée pour ce compte; chaque mode sera ajouté après une partie jouée dans ce mode."
                     ));
+                    accountRecordNode.append(renderRankedSegments(rankedSegments));
                     return;
                 }
 
@@ -1501,11 +1542,77 @@ HISTORY_HTML = r"""
                     modesSection.append(row);
                 });
                 accountRecordNode.append(modesSection);
+                accountRecordNode.append(renderRankedSegments(rankedSegments));
                 accountRecordNode.append(element(
                     "p",
                     "mh-muted",
-                    "W/L cumulés relevés dans les données de fin de partie du client; indépendants des filtres de l’historique."
+                    "Compteurs W/L relevés dans les données de fin de partie du client; indépendants des filtres de l’historique."
                 ));
+            }
+
+            function displayIsoDate(value) {
+                return value ? value.split("-").reverse().join("/") : "—";
+            }
+
+            function renderRankedSegments(segments) {
+                const section = element("section", "mh-stat-section");
+                section.style.marginTop = "10px";
+                section.append(element("h3", "", "Rang final par segment classé"));
+                if (!segments.length) {
+                    section.append(element(
+                        "p",
+                        "mh-muted",
+                        "Les segments apparaîtront après l’enregistrement de compteurs W/L en Solo/Duo ou Flex."
+                    ));
+                    return section;
+                }
+                segments.forEach(segment => {
+                    const row = element("div", "mh-stat-row");
+                    row.append(element(
+                        "span",
+                        "",
+                        `${segment.mode} · segment ${segment.segment} · ${displayIsoDate(segment.startDate)} – ${displayIsoDate(segment.endDate)}`
+                    ));
+                    const rankDetails = element("span");
+                    if (segment.finalRank) {
+                        rankDetails.append(rankNode(
+                            segment.finalRank,
+                            "",
+                            `Dernier rang connu dans ce segment : ${rankLabel(segment.finalRank)}`,
+                            "match_end"
+                        ));
+                        rankDetails.append(element(
+                            "small",
+                            "mh-muted",
+                            `Relevé : ${formatDate(segment.finalRankAt)}`
+                        ));
+                    } else {
+                        rankDetails.append(element("span", "mh-muted", "Rang indisponible"));
+                    }
+                    row.append(rankDetails);
+                    row.append(element(
+                        "strong",
+                        "",
+                        `W ${formatNumber(segment.wins)} · D ${formatNumber(segment.losses)} · ${formatNumber(segment.recordedGames)} partie(s) enregistrée(s)`
+                    ));
+                    const filterButton = element("button", "", "Voir ce segment");
+                    filterButton.type = "button";
+                    filterButton.addEventListener("click", () => {
+                        segmentSelect.value = segment.id;
+                        periodSelect.value = "";
+                        startDateInput.value = "";
+                        endDateInput.value = "";
+                        root.querySelector("#mh-tab-history").click();
+                    });
+                    row.append(filterButton);
+                    section.append(row);
+                });
+                section.append(element(
+                    "p",
+                    "mh-muted",
+                    "Les segments sont repérés par une baisse du total W/L du client. Le rang affiché est le dernier relevé disponible pendant le segment; les parties enregistrées peuvent être incomplètes."
+                ));
+                return section;
             }
 
             async function loadAccountRecord() {
@@ -1846,11 +1953,31 @@ HISTORY_HTML = r"""
                 }
             });
             accountSelect.addEventListener("change", async () => {
+                segmentSelect.value = "";
                 await loadAccountRecord();
                 if (activeView === "history") await loadGames();
                 else await loadStats();
             });
-            [periodSelect, modeSelect, resultSelect].forEach(select =>
+            periodSelect.addEventListener("change", () => {
+                segmentSelect.value = "";
+                startDateInput.value = "";
+                endDateInput.value = "";
+                activeView === "history" ? loadGames() : loadStats();
+            });
+            segmentSelect.addEventListener("change", () => {
+                periodSelect.value = "";
+                startDateInput.value = "";
+                endDateInput.value = "";
+                activeView === "history" ? loadGames() : loadStats();
+            });
+            [startDateInput, endDateInput].forEach(input =>
+                input.addEventListener("change", () => {
+                    segmentSelect.value = "";
+                    periodSelect.value = "";
+                    activeView === "history" ? loadGames() : loadStats();
+                })
+            );
+            [modeSelect, resultSelect].forEach(select =>
                 select.addEventListener("change", () => activeView === "history" ? loadGames() : loadStats())
             );
             moreButton.addEventListener("click", () => {

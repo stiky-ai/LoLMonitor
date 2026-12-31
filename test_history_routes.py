@@ -269,6 +269,37 @@ class MatchHistoryRouteTests(unittest.TestCase):
              record_response.get_json()["losses"]),
             (1176, 615, 561),
         )
+        ranked_segments = record_response.get_json()["rankedSegments"]
+        self.assertEqual(len(ranked_segments), 1)
+        self.assertEqual(ranked_segments[0]["modeKey"], "ranked_solo")
+
+    def test_history_api_accepts_inclusive_custom_date_filters(self):
+        played_date = match_history_service.list_history_games(
+            account_key="101",
+        )["games"][0]["played_at"][:10]
+        ranked_segment = match_history_service.get_history_ranked_segments(
+            "101",
+        )[0]
+        games_response = self.client.get(
+            f"/history/api/games?account=101&start_date={played_date}&end_date={played_date}"
+        )
+        stats_response = self.client.get(
+            f"/history/api/stats?account=101&start_date={played_date}&end_date={played_date}"
+        )
+        invalid_response = self.client.get(
+            "/history/api/games?account=101&start_date=not-a-date"
+        )
+        segment_response = self.client.get(
+            f"/history/api/games?account=101&segment_id={ranked_segment['id']}"
+        )
+
+        self.assertEqual(games_response.status_code, 200)
+        self.assertEqual(games_response.get_json()["total"], 1)
+        self.assertEqual(stats_response.status_code, 200)
+        self.assertEqual(stats_response.get_json()["games"], 1)
+        self.assertEqual(invalid_response.status_code, 400)
+        self.assertEqual(segment_response.status_code, 200)
+        self.assertEqual(segment_response.get_json()["total"], 1)
 
     def test_history_api_recalculates_only_the_selected_local_match(self):
         payload = game_payload()
@@ -569,6 +600,9 @@ class MatchHistoryRouteTests(unittest.TestCase):
         self.assertEqual(panel_response.status_code, 200)
         self.assertIn("match-history-root", panel_response.get_data(as_text=True))
         self.assertIn('id="mh-import-lcu"', panel_response.get_data(as_text=True))
+        self.assertIn('id="mh-segment"', panel_response.get_data(as_text=True))
+        self.assertIn('id="mh-start-date"', panel_response.get_data(as_text=True))
+        self.assertIn('allSegmentsOption.value = "";', panel_response.get_data(as_text=True))
         self.assertIn("Recalculer cette partie", panel_response.get_data(as_text=True))
         self.assertIn('source === "lcu_history"', panel_response.get_data(as_text=True))
         self.assertIn("mh-gold-column strong", panel_response.get_data(as_text=True))

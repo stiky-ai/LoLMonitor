@@ -2090,8 +2090,13 @@ def history_games():
             mode=request.args.get("mode"),
             result=request.args.get("result"),
             days=request.args.get("days"),
+            start_date=request.args.get("start_date"),
+            end_date=request.args.get("end_date"),
+            segment_id=request.args.get("segment_id"),
         )
-    except (OSError, sqlite3.Error, ValueError, TypeError) as error:
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+    except (OSError, sqlite3.Error, TypeError) as error:
         return jsonify({"error": f"Impossible de lire l’historique des parties : {error}"}), 500
     _add_history_champion_names(payload["games"])
     response = jsonify(payload)
@@ -2143,8 +2148,13 @@ def history_stats():
             account_key=request.args.get("account"),
             days=request.args.get("days"),
             mode=request.args.get("mode"),
+            start_date=request.args.get("start_date"),
+            end_date=request.args.get("end_date"),
+            segment_id=request.args.get("segment_id"),
         )
-    except (OSError, sqlite3.Error, ValueError, TypeError) as error:
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+    except (OSError, sqlite3.Error, TypeError) as error:
         return jsonify({"error": f"Impossible de calculer les statistiques : {error}"}), 500
     for champion in payload["topChampions"]:
         champion_id = champion["championId"]

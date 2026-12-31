@@ -2,6 +2,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from datetime import datetime
 from unittest.mock import patch
 
 import match_history_service
@@ -460,6 +461,166 @@ class MatchHistoryStorageTests(unittest.TestCase):
     def tearDown(self):
         self.temp_dir.cleanup()
 
+    def _save_ranked_match(
+        self,
+        game_id,
+        mode_key,
+        wins,
+        losses,
+        played_at,
+        rank=None,
+        result="WIN",
+    ):
+        payload = game_payload()
+        queue_type, queue_id = {
+            "ranked_solo": ("RANKED_SOLO_5X5", 420),
+            "ranked_flex": ("RANKED_FLEX_SR", 440),
+        }[mode_key]
+        payload.update({
+            "gameId": game_id,
+            "gameCreation": int(datetime.fromisoformat(played_at).timestamp() * 1000),
+            "queueType": queue_type,
+            "queueId": queue_id,
+            "ranked": True,
+            "myTeamStatus": result,
+        })
+        local_player = payload["teams"][0]["players"][0]
+        local_player["wins"] = wins
+        local_player["losses"] = losses
+        payload["teams"][0]["isWinningTeam"] = result == "WIN"
+        payload["teams"][1]["isWinningTeam"] = result != "WIN"
+        rank_after = None
+        if rank:
+            rank_after = {
+                "queueMap": {
+                    queue_type: {
+                        "tier": rank,
+                        "division": "II",
+                        "leaguePoints": 45,
+                    }
+                }
+            }
+        return match_history_service.save_end_game_stats(
+            payload,
+            captured_at=played_at,
+            rank_after=rank_after,
+            db_path=self.db_path,
+        )
+
+    def _save_aram_match(self, game_id, played_at):
+        payload = game_payload()
+        payload.update({
+            "gameId": game_id,
+            "gameCreation": int(datetime.fromisoformat(played_at).timestamp() * 1000),
+            "queueType": "ARAM",
+            "queueId": 450,
+            "gameMode": "ARAM",
+            "ranked": False,
+        })
+        return match_history_service.save_end_game_stats(
+            payload,
+            captured_at=played_at,
+            db_path=self.db_path,
+        )
+
+    def test_ranked_segments_detect_missed_games_and_retain_last_known_ranks(self):
+        self._save_ranked_match(
+            1001, "ranked_solo", 20, 10, "2025-01-02T12:00:00+00:00", "SILVER"
+        )
+        self._save_ranked_match(
+            1002, "ranked_solo", 21, 10, "2025-01-05T12:00:00+00:00"
+        )
+        self._save_ranked_match(
+            1003, "ranked_flex", 7, 3, "2025-01-06T12:00:00+00:00", "GOLD"
+        )
+        self._save_ranked_match(
+            1004, "ranked_solo", 2, 1, "2025-06-02T12:00:00+00:00", "GOLD"
+        )
+        self._save_ranked_match(
+            1005, "ranked_solo", 2, 3, "2025-06-04T12:00:00+00:00"
+        )
+
+        segments = match_history_service.get_history_ranked_segments(
+            "101",
+            db_path=self.db_path,
+        )
+        solo_segments = [segment for segment in segments if segment["modeKey"] == "ranked_solo"]
+        flex_segments = [segment for segment in segments if segment["modeKey"] == "ranked_flex"]
+
+        self.assertEqual(len(solo_segments), 2)
+        self.assertEqual(len(flex_segments), 1)
+        latest_solo = solo_segments[0]
+        self.assertEqual((latest_solo["wins"], latest_solo["losses"]), (2, 3))
+        self.assertEqual(latest_solo["recordedGames"], 2)
+        self.assertEqual(latest_solo["finalRank"]["tier"], "GOLD")
+        self.assertEqual(latest_solo["finalRankAt"], "2025-06-02T12:00:00+00:00")
+        self.assertEqual(solo_segments[1]["finalRank"]["tier"], "SILVER")
+        self.assertEqual(solo_segments[1]["finalRankAt"], "2025-01-02T12:00:00+00:00")
+        self.assertEqual(flex_segments[0]["finalRank"]["tier"], "GOLD")
+
+    def test_segment_and_custom_date_filters_apply_to_non_ranked_modes(self):
+        self._save_ranked_match(
+            2001, "ranked_solo", 5, 5, "2025-01-02T12:00:00+00:00"
+        )
+        self._save_aram_match(2002, "2025-02-10T12:00:00+00:00")
+        self._save_ranked_match(
+            2003, "ranked_solo", 1, 0, "2025-06-02T12:00:00+00:00"
+        )
+        self._save_aram_match(2004, "2025-06-10T12:00:00+00:00")
+        segments = match_history_service.get_history_ranked_segments(
+            "101",
+            db_path=self.db_path,
+        )
+        older_segment = next(
+            segment for segment in segments
+            if segment["modeKey"] == "ranked_solo" and not segment["isCurrent"]
+        )
+
+        segment_games = match_history_service.list_history_games(
+            account_key="101",
+            mode="aram",
+            segment_id=older_segment["id"],
+            db_path=self.db_path,
+        )
+        custom_date_games = match_history_service.list_history_games(
+            account_key="101",
+            mode="aram",
+            start_date="2025-02-10",
+            end_date="2025-02-10",
+            db_path=self.db_path,
+        )
+        custom_date_stats = match_history_service.get_history_stats(
+            account_key="101",
+            start_date="2025-02-10",
+            end_date="2025-02-10",
+            db_path=self.db_path,
+        )
+
+        self.assertEqual(segment_games["total"], 1)
+        self.assertEqual(segment_games["games"][0]["game_id"], "2002")
+        self.assertEqual(custom_date_games["total"], 1)
+        self.assertEqual(custom_date_games["games"][0]["game_id"], "2002")
+        self.assertEqual(custom_date_stats["games"], 1)
+
+    def test_ranked_observation_migration_backfills_existing_end_game_counters(self):
+        self._save_ranked_match(
+            3001, "ranked_solo", 12, 9, "2025-03-01T12:00:00+00:00"
+        )
+        connection = sqlite3.connect(self.db_path)
+        with connection:
+            connection.execute("DELETE FROM history_ranked_observations")
+            connection.execute("PRAGMA user_version = 4")
+        connection.close()
+
+        match_history_service.initialize_history_database(self.db_path)
+
+        segments = match_history_service.get_history_ranked_segments(
+            "101",
+            db_path=self.db_path,
+        )
+        self.assertEqual(len(segments), 1)
+        self.assertEqual((segments[0]["wins"], segments[0]["losses"]), (12, 9))
+
     def test_repair_leaves_unrecorded_progress_unavailable(self):
         match_history_service.save_end_game_stats(
             game_payload(),
@@ -607,7 +768,7 @@ class MatchHistoryStorageTests(unittest.TestCase):
             "rank_captured_at",
             "puuid",
         }.issubset(columns))
-        self.assertEqual(version, 4)
+        self.assertEqual(version, 5)
 
     def test_rank_backfill_recovers_puuid_from_existing_player_payload(self):
         match_history_service.save_end_game_stats(

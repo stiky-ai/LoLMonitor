@@ -17,6 +17,10 @@ _COLLECTOR_INTERVAL = 2
 _END_GAME_MAX_ATTEMPTS = 60
 _DEFAULT_PAGE_SIZE = 20
 _MAX_PAGE_SIZE = 100
+_RANKED_QUEUE_TYPES = {
+    "ranked_solo": "RANKED_SOLO_5x5",
+    "ranked_flex": "RANKED_FLEX_SR",
+}
 
 _COLLECTOR_LOCK = threading.Lock()
 _COLLECTOR_THREAD = None
@@ -105,6 +109,7 @@ def _database(db_path=None):
 
 def initialize_history_database(db_path=None):
     with _database(db_path) as connection:
+        schema_version = connection.execute("PRAGMA user_version").fetchone()[0]
         connection.executescript(
             """
             CREATE TABLE IF NOT EXISTS history_matches (
@@ -159,6 +164,20 @@ def initialize_history_database(db_path=None):
                 game_id TEXT NOT NULL,
                 PRIMARY KEY(account_key, mode_key)
             );
+            CREATE TABLE IF NOT EXISTS history_ranked_observations (
+                account_key TEXT NOT NULL,
+                mode_key TEXT NOT NULL,
+                mode_label TEXT NOT NULL,
+                wins INTEGER NOT NULL,
+                losses INTEGER NOT NULL,
+                observed_at TEXT NOT NULL,
+                played_at TEXT NOT NULL,
+                game_id TEXT NOT NULL,
+                post_rank_json TEXT,
+                PRIMARY KEY(account_key, mode_key, game_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_history_ranked_observations_order
+                ON history_ranked_observations(account_key, mode_key, observed_at, game_id);
             CREATE TABLE IF NOT EXISTS history_players (
                 id INTEGER PRIMARY KEY,
                 match_id INTEGER NOT NULL REFERENCES history_matches(id) ON DELETE CASCADE,
@@ -220,7 +239,9 @@ def initialize_history_database(db_path=None):
                     connection.execute(
                         f"ALTER TABLE {table} ADD COLUMN {name} {declaration}"
                     )
-        connection.execute("PRAGMA user_version = 4")
+        if schema_version < 5:
+            _backfill_history_ranked_observations(connection)
+            connection.execute("PRAGMA user_version = 5")
 
 
 def _number(value):
@@ -1125,6 +1146,87 @@ def _read_json_value(value, fallback):
     return result
 
 
+def _backfill_history_ranked_observations(connection):
+    rows = connection.execute(
+        """
+        SELECT account_key, account_name, game_id, played_at, captured_at,
+               mode_key, source_key, pre_rank_json, post_rank_json, match_json
+        FROM history_matches
+        WHERE mode_key IN (?, ?)
+        ORDER BY account_key, captured_at, game_id
+        """,
+        tuple(_RANKED_QUEUE_TYPES),
+    ).fetchall()
+    for row in rows:
+        raw_match = _read_json_value(row["match_json"], None)
+        if not isinstance(raw_match, dict):
+            continue
+        source_snapshots = raw_match.get("importedSources")
+        end_game_snapshot = (
+            source_snapshots.get("lcu")
+            if isinstance(source_snapshots, dict)
+            else None
+        )
+        if not isinstance(end_game_snapshot, dict):
+            if "lcu" not in str(row["source_key"]).split("+"):
+                continue
+            end_game_snapshot = raw_match
+        if _identity_value(end_game_snapshot.get("gameId")) is None:
+            continue
+        match = normalize_end_game_stats(
+            end_game_snapshot,
+            captured_at=row["captured_at"],
+            rank_before=_read_json_value(row["pre_rank_json"], None),
+            rank_after=_read_json_value(row["post_rank_json"], None),
+            fallback_account_key=row["account_key"],
+            fallback_account_riot_id=row["account_name"],
+        )
+        if (
+            match["mode_key"] != row["mode_key"]
+            or match["mode_wins"] is None
+            or match["mode_losses"] is None
+        ):
+            continue
+        _store_ranked_observation(connection, match)
+
+
+def _store_ranked_observation(connection, match):
+    if match["mode_key"] not in _RANKED_QUEUE_TYPES:
+        return
+    wins = match.get("mode_wins")
+    losses = match.get("mode_losses")
+    if wins is None or losses is None:
+        return
+    connection.execute(
+        """
+        INSERT INTO history_ranked_observations (
+            account_key, mode_key, mode_label, wins, losses,
+            observed_at, played_at, game_id, post_rank_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(account_key, mode_key, game_id) DO UPDATE SET
+            mode_label = excluded.mode_label,
+            wins = excluded.wins,
+            losses = excluded.losses,
+            observed_at = MAX(history_ranked_observations.observed_at, excluded.observed_at),
+            played_at = excluded.played_at,
+            post_rank_json = COALESCE(
+                excluded.post_rank_json,
+                history_ranked_observations.post_rank_json
+            )
+        WHERE excluded.observed_at >= history_ranked_observations.observed_at
+        """,
+        (
+            match["account_key"],
+            match["mode_key"],
+            match["mode_label"],
+            wins,
+            losses,
+            match["captured_at"],
+            match["played_at"],
+            match["game_id"],
+            _json_text(match["rank_after"]) if match.get("rank_after") else None,
+        ),
+    )
 def _insert_history_player(connection, match_id, player, player_index=None):
     index = player_index if player_index is not None else player["player_index"]
     connection.execute(
@@ -1644,6 +1746,7 @@ def _save_history_mode_record(connection, match):
     if wins is None or losses is None:
         return
 
+    _store_ranked_observation(connection, match)
     existing = connection.execute(
         """
         SELECT observed_at FROM history_mode_records
@@ -1976,7 +2079,163 @@ def list_history_accounts(db_path=None):
     return [dict(row) for row in rows]
 
 
-def _history_filters(account_key=None, mode=None, result=None, days=None):
+def _ranked_segments(connection, account_key):
+    if not account_key:
+        return []
+    rows = connection.execute(
+        """
+        SELECT mode_key, mode_label, wins, losses, observed_at, played_at,
+               game_id, post_rank_json
+        FROM history_ranked_observations
+        WHERE account_key = ?
+        ORDER BY mode_key, observed_at, game_id
+        """,
+        (str(account_key),),
+    ).fetchall()
+    observations_by_mode = {}
+    for row in rows:
+        observations_by_mode.setdefault(row["mode_key"], []).append(row)
+
+    segments = []
+    for mode_key, queue_type in _RANKED_QUEUE_TYPES.items():
+        observations = observations_by_mode.get(mode_key, [])
+        current = None
+        previous_total = None
+        segment_number = 0
+        mode_segments = []
+        for observation in observations:
+            total = observation["wins"] + observation["losses"]
+            if current is None or (
+                previous_total is not None and total < previous_total
+            ):
+                if current is not None:
+                    current["end_at"] = observation["played_at"]
+                    mode_segments.append(current)
+                segment_number += 1
+                current = {
+                    "mode_key": mode_key,
+                    "mode": observation["mode_label"],
+                    "segment": segment_number,
+                    "id": f"{mode_key}:{observation['game_id']}",
+                    "start_at": observation["played_at"],
+                    "end_at": None,
+                    "observations": [],
+                }
+            current["observations"].append(observation)
+            previous_total = total
+        if current is not None:
+            mode_segments.append(current)
+
+        for segment in mode_segments:
+            observations = segment.pop("observations")
+            last_observation = observations[-1]
+            wins = last_observation["wins"]
+            losses = last_observation["losses"]
+            rank = None
+            rank_captured_at = None
+            for observation in reversed(observations):
+                rank = _rank_entry(
+                    _read_json_value(observation["post_rank_json"], None),
+                    queue_type,
+                )
+                if rank is not None:
+                    rank_captured_at = observation["observed_at"]
+                    rank = {
+                        **rank,
+                        "queueType": queue_type,
+                        "queueLabel": "Solo/Duo" if mode_key == "ranked_solo" else "Flex",
+                    }
+                    break
+
+            match_clauses = [
+                "account_key = ?",
+                "mode_key = ?",
+                "played_at >= ?",
+            ]
+            match_params = [str(account_key), mode_key, segment["start_at"]]
+            if segment["end_at"] is not None:
+                match_clauses.append("played_at < ?")
+                match_params.append(segment["end_at"])
+            recorded = connection.execute(
+                f"""
+                SELECT COUNT(*) AS games,
+                       SUM(CASE WHEN result = 'WIN' THEN 1 ELSE 0 END) AS wins,
+                       SUM(CASE WHEN result = 'LOSS' THEN 1 ELSE 0 END) AS losses
+                FROM history_matches
+                WHERE {' AND '.join(match_clauses)}
+                """,
+                match_params,
+            ).fetchone()
+            start_date = segment["start_at"][:10]
+            if segment["end_at"] is None:
+                end_date = datetime.now(timezone.utc).date().isoformat()
+            else:
+                end_exclusive = datetime.fromisoformat(
+                    segment["end_at"].replace("Z", "+00:00")
+                )
+                end_date = datetime.fromtimestamp(
+                    end_exclusive.timestamp() - 1,
+                    timezone.utc,
+                ).date().isoformat()
+            counter_games = wins + losses
+            segments.append({
+                "id": segment["id"],
+                "modeKey": mode_key,
+                "mode": segment["mode"],
+                "segment": segment["segment"],
+                "startAt": segment["start_at"],
+                "endAt": segment["end_at"],
+                "startDate": start_date,
+                "endDate": end_date,
+                "isCurrent": segment["end_at"] is None,
+                "wins": wins,
+                "losses": losses,
+                "games": counter_games,
+                "winRate": round(wins * 100 / counter_games, 1) if counter_games else None,
+                "recordedGames": recorded["games"] or 0,
+                "recordedWins": recorded["wins"] or 0,
+                "recordedLosses": recorded["losses"] or 0,
+                "finalRank": rank,
+                "finalRankAt": rank_captured_at,
+            })
+
+    segments.sort(
+        key=lambda segment: (segment["startAt"], segment["modeKey"]),
+        reverse=True,
+    )
+    return segments
+
+
+def get_history_ranked_segments(account_key=None, db_path=None):
+    if account_key is None or not str(account_key).strip():
+        return []
+    initialize_history_database(db_path)
+    with _database(db_path) as connection:
+        return _ranked_segments(connection, account_key)
+
+
+def _history_date(value, label):
+    if value is None or not str(value).strip():
+        return None
+    try:
+        parsed = datetime.strptime(str(value), "%Y-%m-%d").date()
+    except ValueError as error:
+        raise ValueError(f"La date « {label} » doit être au format AAAA-MM-JJ.") from error
+    if parsed.isoformat() != str(value):
+        raise ValueError(f"La date « {label} » doit être au format AAAA-MM-JJ.")
+    return parsed
+
+
+def _history_filters(
+    account_key=None,
+    mode=None,
+    result=None,
+    days=None,
+    start_date=None,
+    end_date=None,
+    segment_id=None,
+    db_path=None,
+):
     clauses = []
     params = []
     if account_key:
@@ -2008,6 +2267,45 @@ def _history_filters(account_key=None, mode=None, result=None, days=None):
     if result in ("WIN", "LOSS"):
         clauses.append("result = ?")
         params.append(result)
+    parsed_start = _history_date(start_date, "du début")
+    parsed_end = _history_date(end_date, "de fin")
+    if parsed_start and parsed_end and parsed_start > parsed_end:
+        raise ValueError("La date de début doit précéder ou égaler la date de fin.")
+    if segment_id:
+        if not account_key:
+            raise ValueError("Un compte doit être sélectionné pour filtrer par segment.")
+        if parsed_start or parsed_end or (days and _integer(days) and _integer(days) > 0):
+            raise ValueError("Choisissez un segment ou une autre période, pas les deux.")
+        segments = get_history_ranked_segments(account_key, db_path=db_path)
+        segment = next(
+            (item for item in segments if item["id"] == str(segment_id)),
+            None,
+        )
+        if segment is None:
+            raise ValueError("Le segment sélectionné n’existe plus dans cet historique.")
+        clauses.append("played_at >= ?")
+        params.append(segment["startAt"])
+        if segment["endAt"] is not None:
+            clauses.append("played_at < ?")
+            params.append(segment["endAt"])
+    else:
+        if (parsed_start or parsed_end) and days and _integer(days) and _integer(days) > 0:
+            raise ValueError("Choisissez des dates ou une période en jours, pas les deux.")
+        if parsed_start:
+            clauses.append("played_at >= ?")
+            params.append(datetime.combine(
+                parsed_start,
+                datetime.min.time(),
+                timezone.utc,
+            ).isoformat(timespec="seconds"))
+        if parsed_end:
+            day_after_end = parsed_end.fromordinal(parsed_end.toordinal() + 1)
+            clauses.append("played_at < ?")
+            params.append(datetime.combine(
+                day_after_end,
+                datetime.min.time(),
+                timezone.utc,
+            ).isoformat(timespec="seconds"))
     if days and _integer(days) and _integer(days) > 0:
         cutoff = datetime.fromtimestamp(
             datetime.now(timezone.utc).timestamp() - int(days) * 86400,
@@ -2026,11 +2324,23 @@ def list_history_games(
     result=None,
     days=None,
     db_path=None,
+    start_date=None,
+    end_date=None,
+    segment_id=None,
 ):
     initialize_history_database(db_path)
     limit = min(_MAX_PAGE_SIZE, max(1, _integer(limit) or _DEFAULT_PAGE_SIZE))
     offset = max(0, _integer(offset) or 0)
-    clauses, params = _history_filters(account_key, mode, result, days)
+    clauses, params = _history_filters(
+        account_key,
+        mode,
+        result,
+        days,
+        start_date,
+        end_date,
+        segment_id,
+        db_path,
+    )
     where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
     with _database(db_path) as connection:
         total = connection.execute(
@@ -2238,9 +2548,25 @@ def repair_history_game(history_id, account_key, db_path=None):
     }
 
 
-def get_history_stats(account_key=None, days=None, mode=None, db_path=None):
+def get_history_stats(
+    account_key=None,
+    days=None,
+    mode=None,
+    db_path=None,
+    start_date=None,
+    end_date=None,
+    segment_id=None,
+):
     initialize_history_database(db_path)
-    clauses, params = _history_filters(account_key, mode, days=days)
+    clauses, params = _history_filters(
+        account_key,
+        mode,
+        days=days,
+        start_date=start_date,
+        end_date=end_date,
+        segment_id=segment_id,
+        db_path=db_path,
+    )
     where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
     with _database(db_path) as connection:
         matches = connection.execute(
@@ -2361,6 +2687,7 @@ def get_history_stats(account_key=None, days=None, mode=None, db_path=None):
         "lpGames": lp_games,
         "masteryPoints": total_mastery_points,
         "masteryGames": mastery_games,
+        "rankedSegments": get_history_ranked_segments(account_key, db_path=db_path),
     }
 
 
@@ -2372,6 +2699,7 @@ def get_history_account_record(account_key=None, db_path=None):
         "losses": 0,
         "winRate": None,
         "modes": [],
+        "rankedSegments": [],
     }
     if account_key is None or not str(account_key).strip():
         return empty_record
@@ -2420,6 +2748,7 @@ def get_history_account_record(account_key=None, db_path=None):
         "losses": losses,
         "winRate": round(wins * 100 / games, 1) if games else None,
         "modes": modes,
+        "rankedSegments": get_history_ranked_segments(account_key, db_path=db_path),
     }
 
 
