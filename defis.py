@@ -81,8 +81,8 @@ DEFIS_HTML = """
         .legacy-challenge-section { margin-top:28px; padding-top:18px; border-top:2px solid #31445b; }
         .challenge-subcategory { margin:9px 0 0; overflow:hidden; border:1px solid #253951; border-radius:10px; background:rgba(16,31,49,.68); }
         .challenge-subcategory > summary { padding:9px 11px; font-size:.9rem; }
-        .challenge-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,245px),1fr)); gap:12px; padding-top:10px; }
-        .challenge-card { position:relative; min-width:0; min-height:300px; padding:38px 14px 14px; overflow:hidden; border:1px solid var(--rank-color,#334155); border-radius:4px; background:linear-gradient(155deg,rgba(23,39,61,.96),#0b111a 74%); box-shadow:0 10px 28px rgba(0,0,0,.2); text-align:center; }
+        .challenge-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr)); gap:14px; padding-top:10px; }
+        .challenge-card { position:relative; display:flex; min-width:0; min-height:300px; flex-direction:column; padding:38px 16px 16px; overflow:hidden; border:1px solid var(--rank-color,#334155); border-radius:4px; background:linear-gradient(155deg,rgba(23,39,61,.96),#0b111a 74%); box-shadow:0 10px 28px rgba(0,0,0,.2); text-align:center; }
         .challenge-card[data-level="NONE"],.category-progress-panel[data-level="NONE"],.total-progress-panel[data-level="NONE"],.total-progression-rank[data-level="NONE"] { --rank-color:#64748b; }
         .challenge-card[data-level="IRON"],.category-progress-panel[data-level="IRON"],.total-progress-panel[data-level="IRON"],.total-progression-rank[data-level="IRON"] { --rank-color:#778b91; }
         .challenge-card[data-level="BRONZE"],.category-progress-panel[data-level="BRONZE"],.total-progress-panel[data-level="BRONZE"],.total-progression-rank[data-level="BRONZE"] { --rank-color:#b8734c; }
@@ -99,10 +99,12 @@ DEFIS_HTML = """
         .challenge-rank-points { display:block; font-size:.62rem; opacity:.82; }
         .challenge-art { display:grid; width:112px; height:112px; margin:0 auto 9px; place-items:center; border:4px solid var(--rank-color); border-radius:50%; background:radial-gradient(circle,#213244,#101922 74%); box-shadow:0 0 14px rgba(87,199,215,.22); }
         .challenge-art img { width:94px; height:94px; object-fit:contain; }
-        .challenge-card h3 { min-height:2.6em; margin:7px 0; color:#e6e2d5; font-size:1.05rem; line-height:1.28; }
+        .challenge-card h3 { display:flex; min-height:2.6em; align-items:center; justify-content:center; margin:7px 0; color:#e6e2d5; font-size:1.05rem; line-height:1.28; }
         .challenge-complete { display:inline-block; margin:0 0 5px; padding:3px 7px; border:1px solid var(--rank-color,#334155); border-radius:999px; color:var(--rank-color,#cbd5e1); font-size:.68rem; font-weight:800; }
-        .challenge-description { min-height:42px; margin:7px 0 10px; color:#a5a29a; font-size:.86rem; line-height:1.45; }
-        .challenge-progress { display:flex; justify-content:space-between; gap:8px; color:#cbd5e1; font-size:.8rem; font-variant-numeric:tabular-nums; }
+        .challenge-description { height:1.45em; min-height:0; flex:none; margin:7px 0 10px; overflow:hidden; color:#a5a29a; font-size:.86rem; line-height:1.45; text-overflow:ellipsis; white-space:nowrap; }
+        .challenge-progress { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; color:#cbd5e1; font-size:.8rem; font-variant-numeric:tabular-nums; }
+        .challenge-progress > span { min-width:0; }
+        .challenge-progress > span:last-child { text-align:right; }
         .progress-track { height:7px; overflow:hidden; margin:7px 0 10px; border-radius:999px; background:#0b1220; }
         .progress-fill { height:100%; border-radius:inherit; background:linear-gradient(90deg,#0ea5e9,#22d3ee); }
         .progress-range { display:flex; justify-content:space-between; gap:12px; color:#94a3b8; font-size:.72rem; font-variant-numeric:tabular-nums; }
@@ -120,8 +122,21 @@ DEFIS_HTML = """
         .completion-list li.is-completed > span { color:#64748b; }
         .completion-list li.is-completed::after { position:absolute; top:-3px; right:0; display:grid; width:16px; height:16px; place-items:center; border:1px solid #07111f; border-radius:50%; background:#64748b; color:#f8fafc; content:"✓"; font-size:.65rem; font-weight:900; }
         @media (max-width:560px) {
+            #challenges-root { padding:14px 10px; }
             #challenges-root header { align-items:flex-start; flex-direction:column; }
+            #challenges-root header { gap:10px; margin-bottom:14px; }
             #challenges-root input[type="search"] { flex-basis:100%; }
+            #challenges-root input,#challenges-root select,#challenges-root button { min-height:44px; }
+            #challenges-root .toolbar { gap:6px; }
+            .progress-section { margin-bottom:14px; padding:12px; }
+            .total-progress-section { padding:14px; }
+            .category-title { min-width:0; flex:1 1 100%; }
+            .category-progress-panel,.total-progress-panel { min-width:0; flex-basis:100%; }
+            .challenge-grid { grid-template-columns:minmax(0,1fr); gap:9px; }
+            .challenge-card { min-height:0; padding:36px 12px 12px; }
+            .challenge-art { width:96px; height:96px; }
+            .challenge-art img { width:80px; height:80px; }
+            .progress-section > summary,.challenge-category > summary,.challenge-subcategory > summary { min-height:44px; }
         }
     </style>
 </head>
@@ -289,6 +304,7 @@ DEFIS_HTML = """
             const description = document.createElement("p");
             description.className = "challenge-description";
             description.textContent = challenge.description;
+            description.title = challenge.description;
 
             const progress = document.createElement("div");
             progress.className = "challenge-progress";

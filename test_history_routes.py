@@ -49,7 +49,11 @@ class MatchHistoryRouteTests(unittest.TestCase):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.original_db_path = match_history_service.HISTORY_DB_PATH
         self.original_augment_catalog = hud_monitor._HISTORY_AUGMENT_CATALOG
+        self.original_augment_descriptions = hud_monitor._HISTORY_AUGMENT_DESCRIPTIONS
+        self.original_augment_description_error = hud_monitor._HISTORY_AUGMENT_DESCRIPTION_ERROR
         hud_monitor._HISTORY_AUGMENT_CATALOG = None
+        hud_monitor._HISTORY_AUGMENT_DESCRIPTIONS = None
+        hud_monitor._HISTORY_AUGMENT_DESCRIPTION_ERROR = None
         match_history_service.HISTORY_DB_PATH = os.path.join(
             self.temp_dir.name,
             "history.sqlite3",
@@ -60,6 +64,8 @@ class MatchHistoryRouteTests(unittest.TestCase):
     def tearDown(self):
         match_history_service.HISTORY_DB_PATH = self.original_db_path
         hud_monitor._HISTORY_AUGMENT_CATALOG = self.original_augment_catalog
+        hud_monitor._HISTORY_AUGMENT_DESCRIPTIONS = self.original_augment_descriptions
+        hud_monitor._HISTORY_AUGMENT_DESCRIPTION_ERROR = self.original_augment_description_error
         self.temp_dir.cleanup()
 
     def _monitoring_players(self, team_roles):
@@ -249,14 +255,31 @@ class MatchHistoryRouteTests(unittest.TestCase):
 
     def test_history_api_returns_games_players_and_aggregates(self):
         games_response = self.client.get("/history/api/games?account=101")
+        ranked_games_response = self.client.get(
+            "/history/api/games?account=101&mode_group=ranked"
+        )
+        normal_games_response = self.client.get(
+            "/history/api/games?account=101&mode_group=normal"
+        )
+        invalid_mode_group_response = self.client.get(
+            "/history/api/games?account=101&mode_group=unknown"
+        )
         stats_response = self.client.get("/history/api/stats?account=101")
         record_response = self.client.get(
             "/history/api/account-record?account=101&days=7&mode=aram"
         )
 
         self.assertEqual(games_response.status_code, 200)
+        self.assertEqual(ranked_games_response.status_code, 200)
+        self.assertEqual(ranked_games_response.get_json()["total"], 1)
+        self.assertEqual(normal_games_response.get_json()["total"], 0)
+        self.assertEqual(invalid_mode_group_response.status_code, 400)
         game_data = games_response.get_json()
         self.assertEqual(game_data["total"], 1)
+        self.assertEqual(
+            game_data["record"],
+            {"games": 1, "wins": 1, "losses": 0, "winRate": 100.0},
+        )
         self.assertEqual(len(game_data["games"][0]["players"]), 2)
         self.assertEqual(game_data["games"][0]["championName"], "Caitlyn")
         self.assertEqual(game_data["games"][0]["players"][0]["championName"], "Caitlyn")
@@ -272,6 +295,32 @@ class MatchHistoryRouteTests(unittest.TestCase):
         ranked_segments = record_response.get_json()["rankedSegments"]
         self.assertEqual(len(ranked_segments), 1)
         self.assertEqual(ranked_segments[0]["modeKey"], "ranked_solo")
+
+    def test_history_champion_and_augment_statistics_routes(self):
+        payload = game_payload()
+        payload["gameId"] = 987655
+        payload["queueId"] = 2400
+        payload["gameMode"] = "KIWI"
+        payload["teams"][0]["players"][0]["stats"]["playerAugment1"] = 1001
+        match_history_service.save_end_game_stats(payload)
+
+        with patch.object(hud_monitor, "MASTERY_CHAMP_NAMES", {67: "Caitlyn"}):
+            with patch.object(hud_monitor, "MASTERY_CHAMP_IMAGES", {67: "Caitlyn.png"}):
+                champion_response = self.client.get(
+                    "/history/api/stats/champions?account=101&mode=aram_chaos"
+                )
+                augment_response = self.client.get(
+                    "/history/api/stats/augments?account=101"
+                )
+
+        self.assertEqual(champion_response.status_code, 200)
+        champion = champion_response.get_json()["champions"][0]
+        self.assertEqual((champion["championId"], champion["name"]), (67, "Caitlyn"))
+        self.assertTrue(champion["image"].endswith("/Caitlyn.png"))
+        self.assertEqual(augment_response.status_code, 200)
+        augment = augment_response.get_json()["augments"][0]
+        self.assertEqual((augment["augmentId"], augment["games"]), (1001, 1))
+        self.assertEqual(augment["champions"][0]["name"], "Caitlyn")
 
     def test_history_api_filters_by_local_champion_and_exposes_catalog(self):
         payload = game_payload()
@@ -787,6 +836,9 @@ class MatchHistoryRouteTests(unittest.TestCase):
         self.assertIn('<details id="mh-player-filter" class="mh-player-filter">', panel_html)
         self.assertIn('fetch(`/history/api/players?', panel_html)
         self.assertLess(panel_html.index('<div class="mh-champion-filter">'), panel_html.index('<div class="mh-mode-legend"'))
+        self.assertIn('data-mode-group="ranked"', panel_html)
+        self.assertIn('aria-pressed="false"', panel_html)
+        self.assertIn('params.set("mode_group", selectedModeGroup)', panel_html)
         self.assertIn('allSegmentsOption.value = "";', panel_html)
         self.assertIn("Recalculer cette partie", panel_html)
         self.assertIn('source === "lcu_history"', panel_html)
@@ -859,6 +911,7 @@ class MatchHistoryRouteTests(unittest.TestCase):
             {
                 "id": 1001,
                 "nameTRA": "Apex Inventor",
+                "descriptionTRA": "<mainText>Gagnez des composants</mainText>",
                 "augmentSmallIconPath": "/lol-game-data/assets/ASSETS/UX/Cherry/Augments/Icons/ApexInventor_small.png",
             },
             {
@@ -875,6 +928,7 @@ class MatchHistoryRouteTests(unittest.TestCase):
             response.get_json()["augments"]["1001"],
             {
                 "name": "Apex Inventor",
+                "description": "Gagnez des composants",
                 "image": (
                     "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/"
                     "global/default/assets/ux/cherry/augments/icons/apexinventor_small.png"
@@ -882,10 +936,55 @@ class MatchHistoryRouteTests(unittest.TestCase):
             },
         )
         self.assertNotIn("1002", response.get_json()["augments"])
-        get.assert_called_once_with(
-            hud_monitor._HISTORY_AUGMENT_CATALOG_URL,
-            timeout=10,
-        )
+        get.assert_called_once_with(hud_monitor._HISTORY_AUGMENT_CATALOG_URL, timeout=10)
+
+    def test_augment_description_api_reads_user_cache_offline(self):
+        bundle_path = os.path.join(self.temp_dir.name, "augment_effects_fr.json")
+        with open(bundle_path, "w", encoding="utf-8") as file:
+            json.dump({"effects": {"1001": "Effet local de test."}}, file)
+        with patch.object(hud_monitor, "_HISTORY_AUGMENT_DESCRIPTIONS_PATH", bundle_path):
+            with patch.object(hud_monitor.requests, "get") as get:
+                response = self.client.get("/history/api/augment-descriptions")
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertEqual(payload["descriptions"], {"1001": "Effet local de test."})
+        self.assertIsNone(payload["descriptionError"])
+        self.assertEqual(response.headers["Cache-Control"], "public, max-age=86400")
+        get.assert_not_called()
+
+    def test_augment_description_api_imports_and_caches_missing_data(self):
+        bundle_path = os.path.join(self.temp_dir.name, "augment_effects_fr.json")
+        with patch.object(hud_monitor, "_HISTORY_AUGMENT_DESCRIPTIONS_PATH", bundle_path):
+            with patch.object(
+                hud_monitor,
+                "download_augment_descriptions",
+                return_value={"1001": "Effet importé."},
+            ) as importer:
+                response = self.client.get("/history/api/augment-descriptions")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["descriptions"], {"1001": "Effet importé."})
+        self.assertTrue(os.path.isfile(bundle_path))
+        with open(bundle_path, "r", encoding="utf-8") as file:
+            self.assertEqual(json.load(file)["effects"], {"1001": "Effet importé."})
+        importer.assert_called_once_with()
+
+    def test_augment_description_api_reports_missing_cache_when_import_fails(self):
+        bundle_path = os.path.join(self.temp_dir.name, "missing_augment_effects.json")
+        with patch.object(hud_monitor, "_HISTORY_AUGMENT_DESCRIPTIONS_PATH", bundle_path):
+            with patch.object(
+                hud_monitor,
+                "download_augment_descriptions",
+                side_effect=requests.Timeout("metadata timeout"),
+            ):
+                response = self.client.get("/history/api/augment-descriptions")
+
+        payload = response.get_json()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(payload["descriptions"], {})
+        self.assertIn("Impossible d’importer les effets", payload["descriptionError"])
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
 
     def test_rank_settings_api_never_returns_the_saved_key(self):
         config_path = os.path.join(self.temp_dir.name, "riot_api_key.json")

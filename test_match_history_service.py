@@ -602,6 +602,63 @@ class MatchHistoryStorageTests(unittest.TestCase):
         self.assertEqual(custom_date_games["games"][0]["game_id"], "2002")
         self.assertEqual(custom_date_stats["games"], 1)
 
+    def test_mode_group_filter_matches_history_legend_categories(self):
+        self._save_ranked_match(
+            3001, "ranked_solo", 5, 5, "2025-01-02T12:00:00+00:00"
+        )
+        self._save_ranked_match(
+            3002, "ranked_flex", 5, 5, "2025-01-03T12:00:00+00:00"
+        )
+        for game_id, queue_id, game_mode in (
+            (3003, 400, "CLASSIC"),
+            (3004, 450, "ARAM"),
+            (3005, 2400, "KIWI"),
+            (3006, 1700, "CHERRY"),
+            (3007, 700, "CLASSIC"),
+        ):
+            payload = game_payload()
+            payload.update({
+                "gameId": game_id,
+                "queueId": queue_id,
+                "queueType": None,
+                "gameMode": game_mode,
+                "ranked": False,
+            })
+            match_history_service.save_end_game_stats(
+                payload,
+                db_path=self.db_path,
+            )
+
+        totals_by_group = {
+            group: match_history_service.list_history_games(
+                account_key="101",
+                mode_group=group,
+                db_path=self.db_path,
+            )["total"]
+            for group in ("ranked", "normal", "aram", "arena", "other")
+        }
+
+        self.assertEqual(totals_by_group, {
+            "ranked": 2,
+            "normal": 1,
+            "aram": 2,
+            "arena": 1,
+            "other": 1,
+        })
+        intersected_filter = match_history_service.list_history_games(
+            account_key="101",
+            mode="ranked_solo",
+            mode_group="ranked",
+            db_path=self.db_path,
+        )
+        self.assertEqual(intersected_filter["total"], 1)
+        with self.assertRaisesRegex(ValueError, "catégorie du mode"):
+            match_history_service.list_history_games(
+                account_key="101",
+                mode_group="unknown",
+                db_path=self.db_path,
+            )
+
     def test_champion_filter_applies_before_history_pagination(self):
         games = (
             (4001, 67, "2025-06-01T12:00:00+00:00"),
@@ -613,6 +670,10 @@ class MatchHistoryStorageTests(unittest.TestCase):
             payload["gameId"] = game_id
             payload["gameCreation"] = int(datetime.fromisoformat(played_at).timestamp() * 1000)
             payload["teams"][0]["players"][0]["championId"] = champion_id
+            if game_id == 4001:
+                payload["myTeamStatus"] = "LOSS"
+                payload["teams"][0]["isWinningTeam"] = False
+                payload["teams"][1]["isWinningTeam"] = True
             match_history_service.save_end_game_stats(
                 payload,
                 captured_at=played_at,
@@ -636,6 +697,11 @@ class MatchHistoryStorageTests(unittest.TestCase):
 
         self.assertEqual(first_page["total"], 2)
         self.assertEqual(second_page["total"], 2)
+        self.assertEqual(
+            first_page["record"],
+            {"games": 2, "wins": 1, "losses": 1, "winRate": 50.0},
+        )
+        self.assertEqual(second_page["record"], first_page["record"])
         self.assertEqual(first_page["games"][0]["game_id"], "4003")
         self.assertEqual(second_page["games"][0]["game_id"], "4001")
         with self.assertRaisesRegex(ValueError, "champion est invalide"):
@@ -1106,6 +1172,81 @@ class MatchHistoryStorageTests(unittest.TestCase):
             "winRate": 50.0,
         })
         self.assertEqual(stats["modes"][0]["mode"], "Classé · Solo/Duo")
+
+    def test_champion_statistics_return_all_champions_and_filter_by_mode(self):
+        first = game_payload()
+        second = game_payload()
+        second["gameId"] = 987655
+        second["queueId"] = 450
+        second["gameMode"] = "ARAM"
+        second["teams"][0]["players"][0]["championId"] = 22
+        match_history_service.save_end_game_stats(first, db_path=self.db_path)
+        match_history_service.save_end_game_stats(second, db_path=self.db_path)
+
+        all_champions = match_history_service.get_history_champion_stats(
+            account_key="101",
+            db_path=self.db_path,
+        )
+        ranked = match_history_service.get_history_champion_stats(
+            account_key="101",
+            mode="ranked_solo",
+            db_path=self.db_path,
+        )
+
+        self.assertEqual(all_champions["games"], 2)
+        self.assertEqual(
+            {champion["championId"] for champion in all_champions["champions"]},
+            {22, 67},
+        )
+        self.assertEqual(
+            [(champion["championId"], champion["games"]) for champion in ranked["champions"]],
+            [(67, 1)],
+        )
+
+    def test_aram_mayhem_augment_stats_use_local_picks_once_per_game(self):
+        def mayhem_game(game_id, champion_id, result, augment_ids):
+            payload = game_payload()
+            payload["gameId"] = game_id
+            payload["queueId"] = 2400
+            payload["gameMode"] = "KIWI"
+            payload["myTeamStatus"] = result
+            local_player = payload["teams"][0]["players"][0]
+            local_player["championId"] = champion_id
+            local_stats = local_player["stats"]
+            local_stats.pop("playerAugment1", None)
+            for index, augment_id in enumerate(augment_ids, start=1):
+                local_stats[f"playerAugment{index}"] = augment_id
+            payload["teams"][0]["players"][1]["stats"]["playerAugment1"] = 1001
+            return payload
+
+        match_history_service.save_end_game_stats(
+            mayhem_game(987655, 67, "WIN", [1001]),
+            db_path=self.db_path,
+        )
+        match_history_service.save_end_game_stats(
+            mayhem_game(987656, 22, "LOSS", [1001, 1001, 1002]),
+            db_path=self.db_path,
+        )
+
+        stats = match_history_service.get_history_augment_stats(
+            account_key="101",
+            db_path=self.db_path,
+        )
+        augments = {item["augmentId"]: item for item in stats["augments"]}
+
+        self.assertEqual(stats["games"], 2)
+        self.assertEqual(
+            (augments[1001]["games"], augments[1001]["wins"], augments[1001]["losses"]),
+            (2, 1, 1),
+        )
+        self.assertEqual(
+            {champion["championId"] for champion in augments[1001]["champions"]},
+            {22, 67},
+        )
+        self.assertEqual(
+            (augments[1002]["games"], augments[1002]["wins"], augments[1002]["losses"]),
+            (1, 0, 1),
+        )
 
     def test_account_mode_record_uses_latest_snapshots_and_sums_modes(self):
         first_solo = game_payload()

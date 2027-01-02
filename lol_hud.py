@@ -24,6 +24,7 @@ HTML = """
 <!DOCTYPE html>
 <html>
 <head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LoL HUD</title>
 
 <style>
@@ -87,6 +88,17 @@ button:hover {
     text-align:center;
     font-size:26px;
     margin:10px;
+}
+
+@media (max-width: 560px) {
+    * { box-sizing:border-box; }
+    body { margin:0; min-width:0; padding:12px; }
+    h1 { font-size:1.5rem; }
+    .diff { font-size:1.1rem; overflow-wrap:anywhere; }
+    .container { flex-direction:column; gap:12px; }
+    .team { width:100%; min-width:0; padding:12px; }
+    .player { margin:8px 0; padding:10px; overflow-wrap:anywhere; }
+    button { min-height:44px; margin-right:8px; }
 }
 </style>
 </head>

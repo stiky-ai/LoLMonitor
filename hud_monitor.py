@@ -4,15 +4,17 @@
 # =========================================================
 
 from flask import Flask, jsonify, render_template_string, request
-from app_data import get_preference_file
+from app_data import get_app_data_directory, get_preference_file
 import requests
 import urllib3
 import json
 import os
+import re
 import sqlite3
 import unicodedata
 import webbrowser
 from threading import Timer
+from html import unescape
 
 from lol_mastery import (
     CHAMP_IMAGES as MASTERY_CHAMP_IMAGES,
@@ -35,7 +37,9 @@ from mastery_service import (
 )
 from match_history_service import (
     get_collector_status,
+    get_history_augment_stats,
     get_history_account_record,
+    get_history_champion_stats,
     get_history_stats,
     import_lcu_match_history,
     list_history_accounts,
@@ -54,6 +58,10 @@ from riot_rank_service import (
     start_match_rank_capture,
 )
 from match_history_view import HISTORY_HTML
+from scripts.import_augment_descriptions import (
+    download_augment_descriptions,
+    write_augment_description_cache,
+)
 from update_service import render_update_widget, update_blueprint
 
 urllib3.disable_warnings()
@@ -69,10 +77,54 @@ TFT_PREFS_FILE = get_preference_file("tft_prefs.json")
 CHAMP_NAMES = {}
 DD_VERSION = "latest"
 _HISTORY_AUGMENT_CATALOG = None
+_HISTORY_AUGMENT_DESCRIPTIONS = None
+_HISTORY_AUGMENT_DESCRIPTION_ERROR = None
 _HISTORY_AUGMENT_CATALOG_URL = (
     "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/"
-    "global/default/v1/cherry-augments.json"
+    "global/fr_fr/v1/cherry-augments.json"
 )
+_HISTORY_AUGMENT_DESCRIPTIONS_PATH = get_app_data_directory() / "augment_effects_fr.json"
+
+
+def _clean_history_augment_description(description):
+    if not isinstance(description, str):
+        return ""
+    description = re.sub(r"<br\s*/?>", "\n", description, flags=re.IGNORECASE)
+    description = re.sub(
+        r"</(?:p|section|mainText)>",
+        "\n",
+        description,
+        flags=re.IGNORECASE,
+    )
+    description = unescape(re.sub(r"<[^>]*>", "", description))
+    lines = [" ".join(line.split()) for line in description.splitlines()]
+    return "\n".join(line for line in lines if line)
+
+
+def _load_history_augment_descriptions():
+    try:
+        with open(_HISTORY_AUGMENT_DESCRIPTIONS_PATH, "r", encoding="utf-8") as file:
+            bundle = json.load(file)
+    except FileNotFoundError:
+        descriptions = download_augment_descriptions()
+        write_augment_description_cache(
+            descriptions,
+            _HISTORY_AUGMENT_DESCRIPTIONS_PATH,
+        )
+        return descriptions
+    effects = bundle.get("effects") if isinstance(bundle, dict) else None
+    if not isinstance(effects, dict) or not effects:
+        raise ValueError("Le fichier local des effets d’augmentations est invalide.")
+    descriptions = {
+        str(augment_id): description.strip()
+        for augment_id, description in effects.items()
+        if str(augment_id).isdigit()
+        and isinstance(description, str)
+        and description.strip()
+    }
+    if not descriptions:
+        raise ValueError("Le fichier local des effets d’augmentations est vide.")
+    return descriptions
 
 def load_champ_names():
     global CHAMP_NAMES, DD_VERSION
@@ -224,6 +276,9 @@ h1 {margin:10px 0;font-size:2.4rem;}
 * {box-sizing:border-box;}
 body {min-width:320px;background:radial-gradient(ellipse at top,#172b46 0,#020617 55%);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;}
 .header {position:relative;padding:24px clamp(14px,4vw,48px) 18px;background:linear-gradient(180deg,rgba(15,23,42,.96),rgba(2,6,23,.82));border-bottom:1px solid #1e293b;}
+.header.is-collapsed {padding-top:8px;padding-bottom:8px;}
+.header.is-collapsed #header-details {display:none;}
+.header-navigation {position:relative;max-width:1200px;margin:0 auto;}
 h1 {margin:0 0 16px;font-size:clamp(1.7rem,4vw,2.4rem);letter-spacing:-.04em;}
 .automation-controls {gap:10px;margin:0 auto 12px;max-width:900px;}
 .automation-control {flex:1 1 260px;min-width:0;justify-content:center;gap:12px;padding:10px 14px;background:rgba(15,23,42,.9);transition:border-color .18s,background .18s;}
@@ -236,7 +291,9 @@ h1 {margin:0 0 16px;font-size:clamp(1.7rem,4vw,2.4rem);letter-spacing:-.04em;}
 .automation-control input:focus-visible {outline:2px solid #38bdf8;outline-offset:3px;}
 .automation-control .automation-state {min-width:44px;text-align:center;}
 #automation-error {max-width:900px;margin:0 auto;color:#fca5a5;font-size:.84rem;}
-.nav-buttons {display:flex;justify-content:center;flex-wrap:wrap;gap:8px;margin:14px auto 0;}
+.nav-buttons {display:flex;justify-content:center;flex-wrap:wrap;gap:8px;margin:14px auto 0;padding:0 48px;}
+.header-toggle {position:absolute;top:50%;right:0;display:grid;place-items:center;width:44px;height:44px;padding:0;border:1px solid #334155;border-radius:10px;background:#334155;color:white;font-size:1.2rem;cursor:pointer;transform:translateY(-50%);}
+.header-toggle:hover {background:#475569;}
 .nav-btn {margin:0;padding:10px 16px;border:1px solid #334155;font-size:.96rem;font-weight:700;transition:background .18s,border-color .18s,transform .18s;}
 .nav-btn:hover {transform:translateY(-1px);border-color:#475569;}
 .nav-btn.active {border-color:#3b82f6;background:#1d4ed8;}
@@ -284,6 +341,19 @@ button:focus-visible,input:focus-visible,select:focus-visible {outline:2px solid
     .card-header {padding:12px;}
     .icon-card {padding:12px;}
     .icon-card .icon-actions button {max-width:100%;font-size:.85rem;}
+}
+@media (max-width: 560px) {
+    .automation-control {min-height:44px;}
+    .nav-btn {min-height:44px;min-width:0;overflow-wrap:anywhere;line-height:1.2;}
+    #monitoring.has-matchups {grid-template-columns:minmax(0,1fr);gap:10px;}
+    #monitoring.has-matchups .team {display:flex;width:100%;flex-direction:column;padding:12px;}
+    #monitoring.has-matchups #role-diffs {display:grid;grid-column:1;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;padding:6px 0;}
+    #monitoring.has-matchups .role-diff-heading {grid-column:1/-1 !important;grid-row:auto !important;margin:0;padding:4px;font-size:.7rem;}
+    #monitoring.has-matchups .role-gold-diff {grid-column:auto !important;grid-row:auto !important;gap:3px;margin:3px 0;}
+    #monitoring.has-matchups .role-gold-diff strong {font-size:.72rem;}
+    #monitoring.has-matchups .role-gold-diff .role-name {font-size:.6rem;}
+    #monitoring.has-matchups .spell-row button {min-height:44px;}
+    #lol-settings,#tft-settings,#icon-settings {width:calc(100% - 16px);margin:8px auto;padding:12px;}
 }
 #monitoring-view {width:100%;min-height:calc(100vh - 220px);padding:4px 0 28px;}
 #monitoring-view .diff {display:table;width:fit-content;max-width:calc(100% - 24px);margin:22px auto;padding:12px 24px;border:1px solid rgba(148,163,184,.24);border-radius:999px;background:linear-gradient(135deg,rgba(30,41,59,.94),rgba(15,23,42,.96));box-shadow:0 12px 36px rgba(0,0,0,.28),inset 0 1px rgba(255,255,255,.05);font-size:clamp(1.15rem,3vw,1.8rem);letter-spacing:.025em;text-align:center;}
@@ -337,7 +407,8 @@ button:focus-visible,input:focus-visible,select:focus-visible {outline:2px solid
 </style>
 </head>
 <body>
-<div class="header">
+<div class="header is-collapsed">
+    <div id="header-details">
     {{ update_widget|safe }}
     <h1>LoL/TFT HUD</h1>
     <div class="automation-controls" aria-label="Automatismes">
@@ -359,14 +430,18 @@ button:focus-visible,input:focus-visible,select:focus-visible {outline:2px solid
     </div>
     <div id="automation-error" role="status" aria-live="polite"></div>
     <div id="game-navigation-status" role="status" aria-live="polite"></div>
-    <div class="nav-buttons">
-        <button id="monitoring-nav" class="nav-btn active" onclick="showSection('monitoring', this)">Monitoring Game</button>
-        <button id="history-nav" class="nav-btn" onclick="showSection('history-settings', this)">Historique</button>
-        <button class="nav-btn" onclick="showSection('lol-settings', this)">LoL Skins</button>
-        <button id="mastery-nav" class="nav-btn" onclick="showSection('mastery-settings', this)">Maîtrise</button>
-        <button id="defis-nav" class="nav-btn" onclick="showSection('defis-settings', this)">Défis</button>
-        <button id="champselect-pull-nav" class="nav-btn" onclick="showSection('champselect-pull-settings', this)">ChampSelectPull</button>
-        <button class="nav-btn" onclick="showSection('tft-settings', this)">TFT Random</button>
+    </div>
+    <div class="header-navigation">
+        <div class="nav-buttons">
+            <button id="monitoring-nav" class="nav-btn active" onclick="showSection('monitoring', this)">Monitoring Game</button>
+            <button id="history-nav" class="nav-btn" onclick="showSection('history-settings', this)">Historique</button>
+            <button class="nav-btn" onclick="showSection('lol-settings', this)">LoL Skins</button>
+            <button id="mastery-nav" class="nav-btn" onclick="showSection('mastery-settings', this)">Maîtrise</button>
+            <button id="defis-nav" class="nav-btn" onclick="showSection('defis-settings', this)">Défis</button>
+            <button id="champselect-pull-nav" class="nav-btn" onclick="showSection('champselect-pull-settings', this)">ChampSelectPull</button>
+            <button class="nav-btn" onclick="showSection('tft-settings', this)">TFT Random</button>
+        </div>
+        <button id="header-toggle" class="header-toggle" type="button" aria-label="Afficher le bandeau complet" aria-controls="header-details" aria-expanded="false" onclick="toggleHeader()">⌄</button>
     </div>
 </div>
 
@@ -575,6 +650,18 @@ function showSection(sectionId, button) {
     if (sectionId === 'champselect-pull-settings') loadChampSelectPullView();
     if (sectionId === 'history-settings') return loadHistoryView();
     if (sectionId === 'icon-settings') loadIconPrefs();
+}
+
+function toggleHeader() {
+    const header = document.querySelector(".header");
+    const isCollapsed = header.classList.toggle("is-collapsed");
+    const button = document.getElementById("header-toggle");
+    button.setAttribute("aria-expanded", String(!isCollapsed));
+    button.setAttribute(
+        "aria-label",
+        isCollapsed ? "Afficher le bandeau complet" : "Réduire le bandeau",
+    );
+    button.textContent = isCollapsed ? "⌄" : "⌃";
 }
 
 function setGameNavigationStatus(message, isError = false) {
@@ -2016,8 +2103,16 @@ def history_augment_catalog():
             if ".." in asset_path.split("/"):
                 continue
             name = augment.get("nameTRA") or augment.get("name")
+            direct_description = (
+                augment.get("descriptionTRA")
+                or augment.get("descTRA")
+                or augment.get("description")
+                or augment.get("desc")
+            )
+            description = _clean_history_augment_description(direct_description)
             catalog[str(augment_id)] = {
                 "name": name if isinstance(name, str) and name.strip() else f"Augmentation {augment_id}",
+                "description": description,
                 "image": (
                     "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/"
                     f"global/default/{asset_path}"
@@ -2029,6 +2124,31 @@ def history_augment_catalog():
 
     response = jsonify({"augments": _HISTORY_AUGMENT_CATALOG})
     response.headers["Cache-Control"] = "public, max-age=86400"
+    return response
+
+
+@app.route("/history/api/augment-descriptions")
+def history_augment_descriptions():
+    global _HISTORY_AUGMENT_DESCRIPTIONS, _HISTORY_AUGMENT_DESCRIPTION_ERROR
+    if _HISTORY_AUGMENT_DESCRIPTIONS is None:
+        try:
+            _HISTORY_AUGMENT_DESCRIPTIONS = _load_history_augment_descriptions()
+        except (OSError, requests.RequestException, ValueError, TypeError) as error:
+            _HISTORY_AUGMENT_DESCRIPTION_ERROR = (
+                f"Impossible d’importer les effets des augmentations dans le cache local : {error}"
+            )
+        else:
+            _HISTORY_AUGMENT_DESCRIPTION_ERROR = None
+
+    response = jsonify({
+        "descriptions": _HISTORY_AUGMENT_DESCRIPTIONS or {},
+        "descriptionError": _HISTORY_AUGMENT_DESCRIPTION_ERROR,
+    })
+    response.headers["Cache-Control"] = (
+        "no-store"
+        if _HISTORY_AUGMENT_DESCRIPTION_ERROR
+        else "public, max-age=86400"
+    )
     return response
 
 
@@ -2131,6 +2251,7 @@ def history_games():
             segment_id=request.args.get("segment_id"),
             champion_id=request.args.get("champion_id"),
             player_keys=request.args.getlist("player"),
+            mode_group=request.args.get("mode_group"),
         )
     except ValueError as error:
         return jsonify({"error": str(error)}), 400
@@ -2206,6 +2327,70 @@ def history_stats():
             if image
             else None
         )
+    response = jsonify(payload)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.route("/history/api/stats/champions")
+def history_champion_stats():
+    try:
+        payload = get_history_champion_stats(
+            account_key=request.args.get("account"),
+            mode=request.args.get("mode"),
+            days=request.args.get("days"),
+            start_date=request.args.get("start_date"),
+            end_date=request.args.get("end_date"),
+            segment_id=request.args.get("segment_id"),
+        )
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+    except (OSError, sqlite3.Error, TypeError) as error:
+        return jsonify({"error": f"Impossible de calculer les statistiques des champions : {error}"}), 500
+    for champion in payload["champions"]:
+        champion_id = champion["championId"]
+        champion["name"] = _history_champion_name(
+            champion.get("championName"),
+            champion_id,
+        )
+        image = MASTERY_CHAMP_IMAGES.get(champion_id)
+        champion["image"] = (
+            f"https://ddragon.leagueoflegends.com/cdn/{MASTERY_DD_VERSION}/img/champion/{image}"
+            if image
+            else None
+        )
+    response = jsonify(payload)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.route("/history/api/stats/augments")
+def history_augment_stats():
+    try:
+        payload = get_history_augment_stats(
+            account_key=request.args.get("account"),
+            days=request.args.get("days"),
+            start_date=request.args.get("start_date"),
+            end_date=request.args.get("end_date"),
+            segment_id=request.args.get("segment_id"),
+        )
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+    except (OSError, sqlite3.Error, TypeError) as error:
+        return jsonify({"error": f"Impossible de calculer les statistiques des augmentations : {error}"}), 500
+    for augment in payload["augments"]:
+        for champion in augment["champions"]:
+            champion_id = champion["championId"]
+            champion["name"] = _history_champion_name(
+                champion.get("championName"),
+                champion_id,
+            )
+            image = MASTERY_CHAMP_IMAGES.get(champion_id)
+            champion["image"] = (
+                f"https://ddragon.leagueoflegends.com/cdn/{MASTERY_DD_VERSION}/img/champion/{image}"
+                if image
+                else None
+            )
     response = jsonify(payload)
     response.headers["Cache-Control"] = "no-store"
     return response
@@ -2592,7 +2777,7 @@ def run_hud(open_browser=True):
         browser_timer = Timer(1.0, _open_app_page, args=("http://127.0.0.1:5000",))
         browser_timer.daemon = True
         browser_timer.start()
-    app.run(port=5000, debug=False, use_reloader=False)
+    app.run(host="0.0.0.0", port=5000, debug=False, use_reloader=False)
 
 def _open_app_page(url):
     try:

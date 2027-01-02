@@ -73,7 +73,14 @@ HISTORY_HTML = r"""
             max-width: 1500px; margin: -4px auto 9px; color: var(--mh-muted); font-size: .68rem;
         }
         #match-history-root .mh-mode-legend-title { color: #cbd5e1; font-weight: 750; }
-        #match-history-root .mh-mode-legend-item { display: inline-flex; align-items: center; gap: 5px; }
+        #match-history-root .mh-mode-legend-item {
+            display: inline-flex; align-items: center; gap: 5px; padding: 3px 5px;
+            border: 1px solid transparent; border-radius: 6px; background: transparent;
+            font: inherit; cursor: pointer;
+        }
+        #match-history-root .mh-mode-legend-item[aria-pressed="true"] {
+            border-color: currentColor; background: rgba(15, 27, 45, .9);
+        }
         #match-history-root .mh-mode-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
         #match-history-root .mh-toolbar {
             display: grid;
@@ -102,8 +109,20 @@ HISTORY_HTML = r"""
         #match-history-root .mh-date-filter label { flex: 0 0 auto; color: var(--mh-muted); font-size: .68rem; font-weight: 750; }
         #match-history-root .mh-date-filter input { flex: 1; }
         #match-history-root .mh-champion-filter {
-            position: relative; z-index: 2; width: min(100%, 380px); margin: 0 0 12px;
+            position: relative; z-index: 2; flex: 0 1 380px; width: min(100%, 380px); margin: 0;
         }
+        #match-history-root .mh-history-filter-row {
+            display: flex; align-items: flex-start; gap: 10px; max-width: 1500px; margin: 0 auto 12px;
+        }
+        #match-history-root .mh-filtered-record {
+            display: flex; flex: 1 1 auto; min-width: 0; min-height: 38px; align-items: center;
+            justify-content: center; flex-wrap: wrap; gap: 5px; padding: 7px 12px;
+            border: 1px solid var(--mh-border); border-radius: 9px; background: rgba(8, 18, 32, .88);
+            color: #f8fafc; font-size: .82rem; font-weight: 800; font-variant-numeric: tabular-nums;
+        }
+        #match-history-root .mh-filtered-record .mh-result-count { white-space: nowrap; }
+        #match-history-root .mh-filtered-record.is-error { color: #fca5a5; }
+        #match-history-root .mh-filtered-record .mh-win-rate { white-space: nowrap; }
         #match-history-root .mh-champion-filter input {
             width: 100%; min-width: 0; padding: 0 38px 0 10px;
         }
@@ -419,23 +438,73 @@ HISTORY_HTML = r"""
         #match-history-root .mh-stat-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
         #match-history-root .mh-stat-section { padding: 12px; border: 1px solid #26384e; border-radius: 9px; background: #0d1a2b; }
         #match-history-root .mh-stat-section h3 { margin: 0 0 10px; color: #bae6fd; font-size: .95rem; }
-        #match-history-root .mh-stat-row { display: flex; align-items: center; gap: 8px; margin: 8px 0; color: #cbd5e1; font-size: .78rem; }
+        #match-history-root .mh-stat-row {
+            display: grid; width: 100%; grid-template-columns: minmax(0, 180px) minmax(60px, 1fr) 108px;
+            align-items: center; gap: 8px; margin: 8px 0; color: #cbd5e1; font-size: .78rem;
+        }
+        #match-history-root .mh-stat-row-label {
+            display: flex; min-width: 0; align-items: center; gap: 8px; overflow: hidden;
+            color: inherit; text-align: left; text-overflow: ellipsis; white-space: nowrap;
+        }
+        #match-history-root button.mh-stat-row-label {
+            padding: 0; border: 0; background: transparent; font: inherit; cursor: pointer;
+        }
+        #match-history-root button.mh-stat-row-label:hover { background: transparent; color: #a5f3fc; }
+        #match-history-root .mh-stat-row-label > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         #match-history-root .mh-stat-row .mh-champion-avatar { width: 28px; height: 28px; }
-        #match-history-root .mh-stat-row strong { margin-left: auto; color: #f8fafc; white-space: nowrap; }
+        #match-history-root .mh-stat-row strong { color: #f8fafc; text-align: right; white-space: nowrap; }
+        #match-history-root .mh-stat-meter { width: 100%; min-width: 0; height: 8px; overflow: hidden; border-radius: 99px; background: #243449; }
+        #match-history-root .mh-stat-meter i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #0891b2, #67e8f9); }
+        #match-history-root .mh-stat-controls { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+        #match-history-root .mh-stat-controls label { display: grid; min-width: min(100%, 210px); gap: 4px; color: var(--mh-muted); font-size: .7rem; font-weight: 750; }
+        #match-history-root .mh-stat-controls select { width: 100%; }
+        #match-history-root .mh-stat-controls input { width: 100%; }
+        #match-history-root .mh-stat-controls .mh-stat-sort { flex: 1 1 220px; }
+        #match-history-root .mh-stat-controls .mh-stat-search { flex: 2 1 260px; }
+        #match-history-root .mh-augment-stat { margin: 8px 0; }
+        #match-history-root .mh-augment-stat > summary { list-style: none; cursor: pointer; }
+        #match-history-root .mh-augment-stat > summary::-webkit-details-marker { display: none; }
+        #match-history-root .mh-augment-stat[open] > summary { color: #e0f2fe; }
+        #match-history-root .mh-augment-icon-large {
+            width: 28px; height: 28px; flex: 0 0 28px; border: 1px solid #475569; border-radius: 6px;
+            object-fit: cover; background: #0f172a;
+        }
+        #match-history-root .mh-augment-detail-list { padding: 2px 0 2px 15px; border-left: 1px solid #334155; margin: 7px 0 0 12px; }
+        #match-history-root .mh-stat-empty { padding: 18px 10px; color: var(--mh-muted); text-align: center; }
         #match-history-root .mh-account-record { max-width: 1500px; margin: 0 auto 12px; padding: 12px; }
         #match-history-root .mh-account-record > h3 { margin: 0 0 10px; color: #bae6fd; font-size: .95rem; }
-        #match-history-root .mh-account-record .mh-stat-row { flex-wrap: wrap; }
-        #match-history-root .mh-account-record .mh-stat-row strong { font-size: .74rem; }
+        #match-history-root.mh-stats-active #mh-account-record { display: none; }
+        #match-history-root.mh-stats-active #mh-result,
+        #match-history-root.mh-stats-active #mh-player-filter { display: none; }
+        #match-history-root.mh-aram-stats-active #mh-mode { display: none; }
         #match-history-root .mh-record-details { margin-top: 10px; border-top: 1px solid var(--mh-border); }
         #match-history-root .mh-record-details > summary { padding: 9px 2px 2px; color: #7dd3fc; cursor: pointer; font-size: .78rem; font-weight: 750; }
         #match-history-root .mh-record-details > summary:focus-visible { outline: 2px solid #38bdf8; outline-offset: 3px; }
         #match-history-root .mh-record-details-body > .mh-stat-section { margin-top: 10px; }
+        #match-history-root .mh-record-modes { display: grid; gap: 8px; }
+        #match-history-root .mh-record-mode {
+            padding: 9px; border: 1px solid #26384e; border-radius: 8px; background: rgba(8, 18, 32, .55);
+        }
+        #match-history-root .mh-record-mode h4 { margin: 0 0 7px; color: #cbd5e1; font-size: .78rem; }
+        #match-history-root .mh-record-mode-cards {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 6px;
+        }
+        #match-history-root .mh-record-mode-card {
+            min-width: 0; padding: 7px 9px; border: 1px solid #26384e; border-radius: 7px; background: #0d1a2b;
+        }
+        #match-history-root .mh-record-mode-card span {
+            display: block; color: var(--mh-muted); font-size: .64rem;
+        }
+        #match-history-root .mh-record-mode-card strong {
+            display: block; margin-top: 3px; color: #f8fafc; font-size: .95rem; font-variant-numeric: tabular-nums;
+        }
+        #match-history-root .mh-record-mode-card.is-win strong { color: var(--mh-win); }
+        #match-history-root .mh-record-mode-card.is-loss strong { color: var(--mh-loss); }
+        #match-history-root .mh-record-mode-card .mh-win-rate { display: inline; font-size: inherit; }
         #match-history-root .mh-result-count.is-win { color: var(--mh-win); }
         #match-history-root .mh-result-count.is-loss { color: var(--mh-loss); }
         #match-history-root .mh-win-rate { display: inline; color: var(--mh-win-rate-color, inherit); font-variant-numeric: tabular-nums; white-space: nowrap; }
         #match-history-root .mh-stat-card .mh-win-rate { display: inline; color: var(--mh-win-rate-color, #f8fafc); font-size: inherit; }
-        #match-history-root .mh-stat-meter { flex: 1; height: 6px; overflow: hidden; border-radius: 99px; background: #243449; }
-        #match-history-root .mh-stat-meter i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #0891b2, #67e8f9); }
         #match-history-root .mh-status { min-height: 22px; max-width: 1500px; margin: 0 auto 7px; color: #a5f3fc; font-size: .82rem; }
         #match-history-root .mh-status:empty { display: none; }
         #match-history-root .mh-status.is-error { color: #fca5a5; }
@@ -452,6 +521,9 @@ HISTORY_HTML = r"""
         }
         @container (max-width: 700px) {
             #match-history-root .mh-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            #match-history-root .mh-history-filter-row { flex-direction: column; gap: 7px; }
+            #match-history-root .mh-champion-filter { width: min(100%, 380px); flex-basis: auto; }
+            #match-history-root .mh-filtered-record { width: 100%; }
             #match-history-root .mh-rank-emblem-frame { width: 22px; height: 22px; flex-basis: 22px; }
             #match-history-root .mh-player-copy .mh-rank-emblem-frame,
             #match-history-root .mh-rank-average .mh-rank-emblem-frame { width: 20px; height: 20px; flex-basis: 20px; }
@@ -496,6 +568,10 @@ HISTORY_HTML = r"""
         }
         @container (max-width: 430px) {
             #match-history-root .mh-toolbar select { font-size: .76rem; padding: 0 6px; }
+            #match-history-root .mh-stat-row { grid-template-columns: minmax(0, 105px) minmax(32px, 1fr) 88px; gap: 6px; font-size: .7rem; }
+            #match-history-root .mh-stat-row-label { gap: 5px; }
+            #match-history-root .mh-stat-row .mh-champion-avatar,
+            #match-history-root .mh-augment-icon-large { width: 24px; height: 24px; flex-basis: 24px; }
             #match-history-root .mh-rank-emblem-frame { width: 20px; height: 20px; flex-basis: 20px; }
             #match-history-root .mh-player-copy .mh-rank-emblem-frame,
             #match-history-root .mh-rank-average .mh-rank-emblem-frame { width: 18px; height: 18px; flex-basis: 18px; }
@@ -509,6 +585,15 @@ HISTORY_HTML = r"""
             #match-history-root .mh-number { font-size: .64rem; overflow-wrap: anywhere; }
             #match-history-root .mh-damage-label { justify-content: flex-start; gap: 1px 5px; }
             #match-history-root .mh-damage-label > span { font-size: .58rem; }
+        }
+        @media (max-width: 560px) {
+            #match-history-root { zoom: 1; padding: 10px 8px; }
+            #match-history-root .mh-tabs { flex-wrap: wrap; }
+            #match-history-root .mh-tabs button { flex: 1 1 calc(50% - 4px); min-height: 44px; padding: 8px 7px; }
+            #match-history-root .mh-toolbar select,
+            #match-history-root .mh-toolbar input,
+            #match-history-root .mh-header-actions button,
+            #match-history-root .mh-load-more { min-height: 44px; }
         }
     </style>
     <header class="mh-header">
@@ -524,7 +609,7 @@ HISTORY_HTML = r"""
     </header>
     <div class="mh-tabs" role="tablist" aria-label="Vues de l’historique">
         <button id="mh-tab-history" type="button" role="tab" aria-selected="true">Parties</button>
-        <button id="mh-tab-stats" type="button" role="tab" aria-selected="false">Statistiques · Rewind</button>
+        <button id="mh-tab-stats" type="button" role="tab" aria-selected="false">Statistiques</button>
     </div>
     <section id="mh-account-record" class="mh-stats-panel mh-account-record" aria-label="Bilan cumulé du compte"></section>
     <p id="mh-status" class="mh-status" role="status" aria-live="polite">Chargement de l’historique…</p>
@@ -564,84 +649,96 @@ HISTORY_HTML = r"""
             <span id="mh-rank-settings-status" class="mh-rank-settings-status" role="status" aria-live="polite"></span>
         </div>
     </details>
-    <section id="mh-history-screen">
-        <div class="mh-champion-filter">
-            <input id="mh-champion-search" type="search" autocomplete="off"
-                   placeholder="Filtrer par champion joué…" aria-label="Filtrer par champion joué"
-                   aria-autocomplete="list" aria-controls="mh-champion-suggestions" aria-expanded="false">
-            <button id="mh-champion-clear" class="mh-champion-filter-clear" type="button"
-                    aria-label="Effacer le filtre champion" title="Effacer le filtre champion" hidden>×</button>
-            <div id="mh-champion-suggestions" class="mh-champion-suggestions" role="listbox" hidden></div>
-            <p id="mh-champion-filter-status" class="mh-champion-filter-status" role="status" aria-live="polite" hidden></p>
-        </div>
-        <details class="mh-filter-panel">
-            <summary>Autres filtres</summary>
-            <div class="mh-toolbar">
-                <select id="mh-account" aria-label="Compte de l’historique"></select>
-                <select id="mh-period" aria-label="Période">
-                    <option value="">Toutes les périodes</option>
-                    <option value="7">7 derniers jours</option>
-                    <option value="30">30 derniers jours</option>
-                    <option value="90">90 derniers jours</option>
-                </select>
-                <select id="mh-segment" aria-label="Segment classé">
-                    <option value="">Tous les segments</option>
-                </select>
-                <div class="mh-date-filter">
-                    <label for="mh-start-date">Début</label>
-                    <input id="mh-start-date" type="date" aria-label="Date de début">
-                </div>
-                <div class="mh-date-filter">
-                    <label for="mh-end-date">Fin</label>
-                    <input id="mh-end-date" type="date" aria-label="Date de fin">
-                </div>
-                <select id="mh-mode" aria-label="Mode de jeu">
-                    <option value="all">Tous les modes</option>
-                    <option value="ranked_solo">Classé · Solo/Duo</option>
-                    <option value="ranked_flex">Classé · Flex</option>
-                    <option value="normal_draft">Classique · Draft</option>
-                    <option value="normal_blind">Classique · Aveugle</option>
-                    <option value="aram">ARAM</option>
-                    <option value="aram_chaos">ARAM du chaos</option>
-                    <option value="arena">Arena</option>
-                    <option value="practice_tool">Outil d’entraînement</option>
-                    <option value="other">Autres modes</option>
-                </select>
-                <select id="mh-result" aria-label="Résultat">
-                    <option value="all">Victoires et défaites</option>
-                    <option value="WIN">Victoires</option>
-                    <option value="LOSS">Défaites</option>
-                </select>
-                <details id="mh-player-filter" class="mh-player-filter">
-                    <summary id="mh-player-filter-summary">Joueurs de la partie</summary>
-                    <div class="mh-player-filter-body">
-                        <div id="mh-player-selected" class="mh-player-selected" aria-label="Joueurs sélectionnés"></div>
-                        <div class="mh-player-input-wrap">
-                            <input id="mh-player-search" type="search" autocomplete="off"
-                                   placeholder="Ajouter un joueur…" aria-label="Ajouter un joueur au filtre"
-                                   aria-autocomplete="list" aria-controls="mh-player-suggestions" aria-expanded="false">
-                            <div id="mh-player-suggestions" class="mh-player-suggestions" role="listbox" hidden></div>
-                        </div>
-                        <div id="mh-player-frequent" class="mh-player-frequent" aria-label="Partenaires les plus fréquents"></div>
-                        <p id="mh-player-filter-status" class="mh-player-filter-status" role="status" aria-live="polite"></p>
-                    </div>
-                </details>
+    <details class="mh-filter-panel">
+        <summary>Filtres de l’historique et des statistiques</summary>
+        <div class="mh-toolbar">
+            <select id="mh-account" aria-label="Compte de l’historique"></select>
+            <select id="mh-period" aria-label="Période">
+                <option value="">Toutes les périodes</option>
+                <option value="7">7 derniers jours</option>
+                <option value="30">30 derniers jours</option>
+                <option value="90">90 derniers jours</option>
+            </select>
+            <select id="mh-segment" aria-label="Segment classé">
+                <option value="">Tous les segments</option>
+            </select>
+            <div class="mh-date-filter">
+                <label for="mh-start-date">Début</label>
+                <input id="mh-start-date" type="date" aria-label="Date de début">
             </div>
-        </details>
+            <div class="mh-date-filter">
+                <label for="mh-end-date">Fin</label>
+                <input id="mh-end-date" type="date" aria-label="Date de fin">
+            </div>
+            <select id="mh-mode" aria-label="Mode de jeu">
+                <option value="all">Tous les modes</option>
+                <option value="ranked_solo">Classé · Solo/Duo</option>
+                <option value="ranked_flex">Classé · Flex</option>
+                <option value="normal_draft">Classique · Draft</option>
+                <option value="normal_blind">Classique · Aveugle</option>
+                <option value="aram">ARAM</option>
+                <option value="aram_chaos">ARAM Mayhem</option>
+                <option value="arena">Arena</option>
+                <option value="practice_tool">Outil d’entraînement</option>
+                <option value="other">Autres modes</option>
+            </select>
+            <select id="mh-result" aria-label="Résultat">
+                <option value="all">Victoires et défaites</option>
+                <option value="WIN">Victoires</option>
+                <option value="LOSS">Défaites</option>
+            </select>
+            <details id="mh-player-filter" class="mh-player-filter">
+                <summary id="mh-player-filter-summary">Joueurs de la partie</summary>
+                <div class="mh-player-filter-body">
+                    <div id="mh-player-selected" class="mh-player-selected" aria-label="Joueurs sélectionnés"></div>
+                    <div class="mh-player-input-wrap">
+                        <input id="mh-player-search" type="search" autocomplete="off"
+                               placeholder="Ajouter un joueur…" aria-label="Ajouter un joueur au filtre"
+                               aria-autocomplete="list" aria-controls="mh-player-suggestions" aria-expanded="false">
+                        <div id="mh-player-suggestions" class="mh-player-suggestions" role="listbox" hidden></div>
+                    </div>
+                    <div id="mh-player-frequent" class="mh-player-frequent" aria-label="Partenaires les plus fréquents"></div>
+                    <p id="mh-player-filter-status" class="mh-player-filter-status" role="status" aria-live="polite"></p>
+                </div>
+            </details>
+        </div>
+    </details>
+    <section id="mh-history-screen">
+        <div class="mh-history-filter-row">
+            <div class="mh-champion-filter">
+                <input id="mh-champion-search" type="search" autocomplete="off"
+                       placeholder="Filtrer par champion joué…" aria-label="Filtrer par champion joué"
+                       aria-autocomplete="list" aria-controls="mh-champion-suggestions" aria-expanded="false">
+                <button id="mh-champion-clear" class="mh-champion-filter-clear" type="button"
+                        aria-label="Effacer le filtre champion" title="Effacer le filtre champion" hidden>×</button>
+                <div id="mh-champion-suggestions" class="mh-champion-suggestions" role="listbox" hidden></div>
+                <p id="mh-champion-filter-status" class="mh-champion-filter-status" role="status" aria-live="polite" hidden></p>
+            </div>
+            <div id="mh-filtered-record" class="mh-filtered-record" role="status" aria-live="polite">
+                Calcul du bilan filtré…
+            </div>
+        </div>
         <div class="mh-mode-legend" aria-label="Légende des modes de jeu">
             <span class="mh-mode-legend-title">Modes :</span>
-            <span class="mh-mode-legend-item mh-mode-ranked"><i class="mh-mode-dot" aria-hidden="true"></i>Classé</span>
-            <span class="mh-mode-legend-item mh-mode-normal"><i class="mh-mode-dot" aria-hidden="true"></i>Classique</span>
-            <span class="mh-mode-legend-item mh-mode-aram"><i class="mh-mode-dot" aria-hidden="true"></i>ARAM</span>
-            <span class="mh-mode-legend-item mh-mode-arena"><i class="mh-mode-dot" aria-hidden="true"></i>Arena</span>
-            <span class="mh-mode-legend-item mh-mode-other"><i class="mh-mode-dot" aria-hidden="true"></i>Autre</span>
+            <button type="button" class="mh-mode-legend-item mh-mode-ranked" data-mode-group="ranked" aria-label="Filtrer les parties classées" aria-pressed="false"><i class="mh-mode-dot" aria-hidden="true"></i>Classé</button>
+            <button type="button" class="mh-mode-legend-item mh-mode-normal" data-mode-group="normal" aria-label="Filtrer les parties classiques" aria-pressed="false"><i class="mh-mode-dot" aria-hidden="true"></i>Classique</button>
+            <button type="button" class="mh-mode-legend-item mh-mode-aram" data-mode-group="aram" aria-label="Filtrer les parties ARAM" aria-pressed="false"><i class="mh-mode-dot" aria-hidden="true"></i>ARAM</button>
+            <button type="button" class="mh-mode-legend-item mh-mode-arena" data-mode-group="arena" aria-label="Filtrer les parties Arena" aria-pressed="false"><i class="mh-mode-dot" aria-hidden="true"></i>Arena</button>
+            <button type="button" class="mh-mode-legend-item mh-mode-other" data-mode-group="other" aria-label="Filtrer les autres parties" aria-pressed="false"><i class="mh-mode-dot" aria-hidden="true"></i>Autre</button>
         </div>
         <div class="mh-layout">
             <aside id="mh-games" class="mh-list" aria-label="Liste des parties"></aside>
         </div>
         <button id="mh-more" class="mh-load-more mh-hidden" type="button">Charger plus de parties</button>
     </section>
-    <section id="mh-stats-screen" class="mh-stats-panel mh-hidden" aria-label="Statistiques du compte"></section>
+    <section id="mh-stats-screen" class="mh-stats-panel mh-hidden" aria-label="Statistiques du compte">
+        <div id="mh-stats-nav" class="mh-tabs" role="tablist" aria-label="Types de statistiques">
+            <button type="button" role="tab" data-stats-mode="rewind" aria-selected="true">Synthèse · Rewind</button>
+            <button type="button" role="tab" data-stats-mode="champions" aria-selected="false">Champions</button>
+            <button type="button" role="tab" data-stats-mode="augments" aria-selected="false">ARAM Mayhem</button>
+        </div>
+        <div id="mh-stats-content"></div>
+    </section>
     <script>
         (() => {
             const root = document.getElementById("match-history-root");
@@ -649,6 +746,8 @@ HISTORY_HTML = r"""
             const version = "__DD_VERSION__";
             const listNode = root.querySelector("#mh-games");
             const statsNode = root.querySelector("#mh-stats-screen");
+            const statsContentNode = root.querySelector("#mh-stats-content");
+            const statsNavButtons = [...root.querySelectorAll("#mh-stats-nav [data-stats-mode]")];
             const accountRecordNode = root.querySelector("#mh-account-record");
             const statusNode = root.querySelector("#mh-status");
             const collectorStatusNode = root.querySelector("#mh-collector-status");
@@ -660,12 +759,14 @@ HISTORY_HTML = r"""
             const startDateInput = root.querySelector("#mh-start-date");
             const endDateInput = root.querySelector("#mh-end-date");
             const modeSelect = root.querySelector("#mh-mode");
+            const modeLegendButtons = [...root.querySelectorAll("[data-mode-group]")];
             const resultSelect = root.querySelector("#mh-result");
             const moreButton = root.querySelector("#mh-more");
             const championSearchInput = root.querySelector("#mh-champion-search");
             const championClearButton = root.querySelector("#mh-champion-clear");
             const championSuggestionsNode = root.querySelector("#mh-champion-suggestions");
             const championFilterStatusNode = root.querySelector("#mh-champion-filter-status");
+            const filteredRecordNode = root.querySelector("#mh-filtered-record");
             const playerFilterSummary = root.querySelector("#mh-player-filter-summary");
             const playerSearchInput = root.querySelector("#mh-player-search");
             const playerSuggestionsNode = root.querySelector("#mh-player-suggestions");
@@ -683,6 +784,7 @@ HISTORY_HTML = r"""
             let championSuggestions = [];
             let championSuggestionIndex = -1;
             let selectedChampionId = null;
+            let selectedModeGroup = "";
             let playerCatalog = [];
             let frequentPlayers = [];
             let selectedPlayers = [];
@@ -696,15 +798,35 @@ HISTORY_HTML = r"""
             let offset = 0;
             let total = 0;
             let activeView = "history";
+            let activeStatsMode = "rewind";
+            let championStatsSort = "games";
+            let championStatsSearch = "";
+            let augmentStatsSort = "games";
+            let augmentSearch = "";
+            let championStatsData = null;
+            let augmentStatsData = null;
+            let augmentStatsListNode = null;
+            let statsRequestId = 0;
             let lastSavedAt = null;
             let collectorStatusInitialized = false;
             let augmentCatalog = null;
             let augmentCatalogPromise = null;
             let augmentCatalogError = null;
+            let augmentDescriptions = null;
+            let augmentDescriptionsPromise = null;
+            let augmentDescriptionsError = null;
             let lastRankJobUpdatedAt = null;
             let summonerSpellCatalog = null;
             let summonerSpellCatalogPromise = null;
             let summonerSpellCatalogError = null;
+            const existingHistoryState = window.history.state && typeof window.history.state === "object"
+                ? window.history.state
+                : {};
+            window.history.replaceState({
+                ...existingHistoryState,
+                lolmonitorHistoryView: "history",
+                lolmonitorHistoryStatsMode: "rewind",
+            }, "", window.location.href);
 
             document.addEventListener("lolmonitor:expand-latest-history-game", () => {
                 expandedGameIds.clear();
@@ -714,8 +836,28 @@ HISTORY_HTML = r"""
                 startDateInput.value = "";
                 endDateInput.value = "";
                 modeSelect.value = "all";
+                selectedModeGroup = "";
+                updateModeLegend();
                 resultSelect.value = "all";
                 if (gamesLoaded) root.querySelector("#mh-tab-history").click();
+            });
+
+            function updateModeLegend() {
+                modeLegendButtons.forEach(button => {
+                    button.setAttribute(
+                        "aria-pressed",
+                        String(button.dataset.modeGroup === selectedModeGroup)
+                    );
+                });
+            }
+
+            modeLegendButtons.forEach(button => {
+                button.addEventListener("click", () => {
+                    const modeGroup = button.dataset.modeGroup;
+                    selectedModeGroup = selectedModeGroup === modeGroup ? "" : modeGroup;
+                    updateModeLegend();
+                    loadGames();
+                });
             });
 
             function element(tag, className, text) {
@@ -752,6 +894,23 @@ HISTORY_HTML = r"""
                 winRate.textContent = `${Number(value).toLocaleString("fr-FR")}%`;
                 winRate.style.setProperty("--mh-win-rate-color", winRateColor(percentage));
                 return winRate;
+            }
+
+            function renderFilteredRecord(record, error = false) {
+                filteredRecordNode.replaceChildren();
+                filteredRecordNode.classList.toggle("is-error", error);
+                if (!record) {
+                    filteredRecordNode.textContent = error
+                        ? "Bilan filtré indisponible."
+                        : "Calcul du bilan filtré…";
+                    return;
+                }
+                filteredRecordNode.append(document.createTextNode(`${formatNumber(record.games)} · `));
+                filteredRecordNode.append(resultCount("V", formatNumber(record.wins), "win"));
+                filteredRecordNode.append(document.createTextNode(" · "));
+                filteredRecordNode.append(resultCount("D", formatNumber(record.losses), "loss"));
+                filteredRecordNode.append(document.createTextNode(" · "));
+                filteredRecordNode.append(winRateNode(record.winRate));
             }
 
             function normalizeChampionSearch(value) {
@@ -810,6 +969,14 @@ HISTORY_HTML = r"""
                 } else {
                     championSearchInput.removeAttribute("aria-activedescendant");
                 }
+            }
+
+            function filteredStatsUrl(path, mode = null) {
+                const params = new URLSearchParams();
+                if (accountSelect.value) params.set("account", accountSelect.value);
+                appendPeriodFilters(params);
+                if (mode && mode !== "all") params.set("mode", mode);
+                return `${path}?${params.toString()}`;
             }
 
             function updateChampionSuggestions() {
@@ -1243,13 +1410,73 @@ HISTORY_HTML = r"""
                         }
                         augmentCatalog = data.augments;
                         augmentCatalogPromise = null;
+                        mergeAugmentDescriptions();
                         if (activeView === "history") renderList();
+                        else if (
+                            activeView === "stats"
+                            && activeStatsMode === "augments"
+                            && augmentStatsListNode
+                            && augmentStatsData
+                        ) {
+                            renderAugmentRows(augmentStatsListNode, augmentStatsData);
+                        }
                     })
                     .catch(error => {
                         augmentCatalogPromise = null;
                         augmentCatalogError = error;
                         if (activeView === "history") {
                             setStatus(`Icônes d’augmentations indisponibles : ${error.message}`, true);
+                        } else if (activeView === "stats" && activeStatsMode === "augments") {
+                            setStatus(`Icônes d’augmentations indisponibles : ${error.message}`, true);
+                        }
+                    });
+            }
+
+            function mergeAugmentDescriptions() {
+                if (!augmentCatalog || !augmentDescriptions) return;
+                Object.entries(augmentDescriptions).forEach(([augmentId, description]) => {
+                    if (
+                        augmentCatalog[augmentId]
+                        && typeof description === "string"
+                        && description.trim()
+                    ) {
+                        augmentCatalog[augmentId].description = description.trim();
+                    }
+                });
+            }
+
+            function loadAugmentDescriptions() {
+                if (augmentDescriptions || augmentDescriptionsPromise || augmentDescriptionsError) return;
+                augmentDescriptionsPromise = fetch("/history/api/augment-descriptions", {cache: "force-cache"})
+                    .then(async response => {
+                        const data = await response.json();
+                        if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+                        if (!data.descriptions || typeof data.descriptions !== "object") {
+                            throw new Error("Les descriptions d’augmentations sont invalides.");
+                        }
+                        augmentDescriptions = data.descriptions;
+                        augmentDescriptionsPromise = null;
+                        mergeAugmentDescriptions();
+                        if (typeof data.descriptionError === "string" && data.descriptionError) {
+                            augmentDescriptionsError = new Error(data.descriptionError);
+                            if (activeView === "stats" && activeStatsMode === "augments") {
+                                setStatus(data.descriptionError, true);
+                            }
+                        }
+                        if (
+                            activeView === "stats"
+                            && activeStatsMode === "augments"
+                            && augmentStatsListNode
+                            && augmentStatsData
+                        ) {
+                            renderAugmentRows(augmentStatsListNode, augmentStatsData);
+                        }
+                    })
+                    .catch(error => {
+                        augmentDescriptionsPromise = null;
+                        augmentDescriptionsError = error;
+                        if (activeView === "stats" && activeStatsMode === "augments") {
+                            setStatus(`Descriptions d’effet indisponibles : ${error.message}`, true);
                         }
                     });
             }
@@ -1979,6 +2206,7 @@ HISTORY_HTML = r"""
                 const incoming = data.games || [];
                 games = offset > 0 ? games.concat(incoming) : incoming;
                 total = Number(data.total) || 0;
+                renderFilteredRecord(data.record);
                 const visibleIds = new Set(games.map(game => String(game.id)));
                 expandedGameIds.forEach(gameId => {
                     if (!visibleIds.has(gameId)) expandedGameIds.delete(gameId);
@@ -1994,6 +2222,7 @@ HISTORY_HTML = r"""
                 if (reset) {
                     offset = 0;
                     games = [];
+                    renderFilteredRecord(null);
                 }
                 setStatus("Chargement des parties…");
                 try {
@@ -2003,6 +2232,7 @@ HISTORY_HTML = r"""
                     if (accountSelect.value) params.set("account", accountSelect.value);
                     appendPeriodFilters(params);
                     if (modeSelect.value !== "all") params.set("mode", modeSelect.value);
+                    if (selectedModeGroup) params.set("mode_group", selectedModeGroup);
                     if (resultSelect.value !== "all") params.set("result", resultSelect.value);
                     if (selectedChampionId !== null) {
                         params.set("champion_id", String(selectedChampionId));
@@ -2016,6 +2246,7 @@ HISTORY_HTML = r"""
                     setStatus("");
                     return true;
                 } catch (error) {
+                    if (reset) renderFilteredRecord(null, true);
                     setStatus(`Impossible de charger l’historique : ${error.message}`, true);
                     return false;
                 }
@@ -2073,19 +2304,29 @@ HISTORY_HTML = r"""
                     if (!modes.length) {
                         modesSection.append(element("p", "mh-muted", "Aucun compteur de mode disponible."));
                     }
+                    const modeCards = element("div", "mh-record-modes");
                     modes.forEach(mode => {
-                        const row = element("div", "mh-stat-row");
-                        row.append(element("span", "", mode.mode));
-                        const values = element("strong");
-                        values.append(document.createTextNode(`${formatNumber(mode.games)} · `));
-                        values.append(resultCount("V", formatNumber(mode.wins), "win"));
-                        values.append(document.createTextNode(" · "));
-                        values.append(resultCount("D", formatNumber(mode.losses), "loss"));
-                        values.append(document.createTextNode(" · "));
-                        values.append(winRateNode(mode.winRate));
-                        row.append(values);
-                        modesSection.append(row);
+                        const modeCard = element("div", "mh-record-mode");
+                        modeCard.append(element("h4", "", mode.mode));
+                        const statistics = element("div", "mh-record-mode-cards");
+                        [
+                            ["Parties", formatNumber(mode.games), ""],
+                            ["Victoires", formatNumber(mode.wins), "is-win"],
+                            ["Défaites", formatNumber(mode.losses), "is-loss"],
+                            ["Taux de victoire", mode.winRate, "is-win-rate"],
+                        ].forEach(([label, value, className]) => {
+                            const statisticCard = element("div", `mh-record-mode-card ${className}`);
+                            statisticCard.append(element("span", "", label));
+                            const statistic = element("strong");
+                            if (className === "is-win-rate") statistic.append(winRateNode(value));
+                            else statistic.textContent = value;
+                            statisticCard.append(statistic);
+                            statistics.append(statisticCard);
+                        });
+                        modeCard.append(statistics);
+                        modeCards.append(modeCard);
                     });
+                    modesSection.append(modeCards);
                     detailsBody.append(modesSection);
                     detailsBody.append(element(
                         "p",
@@ -2179,8 +2420,337 @@ HISTORY_HTML = r"""
                 }
             }
 
+            function statMeter(games, highest) {
+                const meter = element("span", "mh-stat-meter");
+                meter.setAttribute("aria-hidden", "true");
+                const fill = element("i");
+                fill.style.width = `${Math.max(3, Number(games) * 100 / Math.max(1, highest))}%`;
+                meter.append(fill);
+                return meter;
+            }
+
+            function championStatLink(champion, mode) {
+                const name = champion.name || `Champion ${champion.championId || ""}`.trim();
+                const button = element("button", "mh-stat-row-label");
+                button.type = "button";
+                button.disabled = !Number.isInteger(Number(champion.championId))
+                    || Number(champion.championId) <= 0;
+                button.title = `Afficher les parties de ${name}`;
+                button.append(championImage(
+                    champion.championId,
+                    name,
+                    "mh-champion-avatar",
+                    champion.image,
+                ));
+                button.append(element("span", "", name));
+                button.addEventListener("click", () => openChampionHistory(champion, mode));
+                return button;
+            }
+
+            function openChampionHistory(champion, mode) {
+                const championId = Number(champion.championId);
+                if (!Number.isInteger(championId) || championId <= 0) return;
+                selectedChampionId = championId;
+                championSearchInput.value = champion.name || `Champion ${championId}`;
+                championClearButton.hidden = false;
+                championFilterStatusNode.hidden = true;
+                modeSelect.value = mode && mode !== "all" ? mode : "all";
+                resultSelect.value = "all";
+                selectedPlayers = [];
+                playerSearchInput.value = "";
+                renderPlayerSelection();
+                pushHistoryView("history");
+                applyHistoryView("history");
+            }
+
+            function pushHistoryView(view, statsMode = activeStatsMode) {
+                const currentState = window.history.state && typeof window.history.state === "object"
+                    ? window.history.state
+                    : {};
+                const nextMode = view === "stats" ? statsMode : null;
+                if (
+                    currentState.lolmonitorHistoryView === view
+                    && currentState.lolmonitorHistoryStatsMode === nextMode
+                ) return;
+                const state = {
+                    ...currentState,
+                    lolmonitorHistoryView: view,
+                    lolmonitorHistoryStatsMode: nextMode,
+                };
+                const fragment = view === "stats" ? `#history-${nextMode}` : "#history-parties";
+                window.history.pushState(
+                    state,
+                    "",
+                    `${window.location.pathname}${window.location.search}${fragment}`,
+                );
+            }
+
+            function applyHistoryView(view, statsMode = activeStatsMode) {
+                const isStats = view === "stats";
+                if (isStats && ["rewind", "champions", "augments"].includes(statsMode)) {
+                    activeStatsMode = statsMode;
+                }
+                activeView = isStats ? "stats" : "history";
+                root.classList.toggle("mh-stats-active", isStats);
+                root.classList.toggle(
+                    "mh-aram-stats-active",
+                    isStats && activeStatsMode === "augments",
+                );
+                root.querySelector("#mh-tab-history").setAttribute("aria-selected", String(!isStats));
+                root.querySelector("#mh-tab-stats").setAttribute("aria-selected", String(isStats));
+                root.querySelector("#mh-history-screen").classList.toggle("mh-hidden", isStats);
+                statsNode.classList.toggle("mh-hidden", !isStats);
+                statsNavButtons.forEach(button => {
+                    button.setAttribute(
+                        "aria-selected",
+                        String(button.dataset.statsMode === activeStatsMode),
+                    );
+                });
+                if (isStats) loadStats();
+                else loadGames();
+            }
+
+            function renderChampionStats(data) {
+                championStatsData = data;
+                statsContentNode.replaceChildren();
+                const controls = element("div", "mh-stat-controls");
+                const searchLabel = element("label", "mh-stat-search");
+                searchLabel.append(element("span", "", "Filtrer par champion"));
+                const searchInput = element("input");
+                searchInput.type = "search";
+                searchInput.placeholder = "Nom ou ID du champion";
+                searchInput.autocomplete = "off";
+                searchInput.setAttribute("aria-label", "Filtrer les statistiques par champion");
+                searchInput.value = championStatsSearch;
+                searchInput.addEventListener("input", () => {
+                    championStatsSearch = searchInput.value;
+                    renderChampionRows();
+                });
+                searchLabel.append(searchInput);
+                controls.append(searchLabel);
+
+                const sortLabel = element("label", "mh-stat-sort");
+                sortLabel.append(element("span", "", "Trier par"));
+                const sortSelect = element("select");
+                sortSelect.setAttribute("aria-label", "Trier les champions");
+                [
+                    ["games", "Nombre de parties"],
+                    ["win_asc", "Taux de victoire croissant"],
+                    ["win_desc", "Taux de victoire décroissant"],
+                ].forEach(([value, label]) => {
+                    const option = element("option", "", label);
+                    option.value = value;
+                    sortSelect.append(option);
+                });
+                sortSelect.value = championStatsSort;
+                sortSelect.addEventListener("change", () => {
+                    championStatsSort = sortSelect.value;
+                    renderChampionStats(championStatsData);
+                });
+                sortLabel.append(sortSelect);
+                controls.append(sortLabel);
+                statsContentNode.append(controls);
+
+                const section = element("section", "mh-stat-section");
+                const renderChampionRows = () => {
+                    section.replaceChildren(element("h3", "", "Champions les plus joués"));
+                    const query = normalizeChampionSearch(championStatsSearch.trim());
+                    const champions = sortStatisticItems(
+                        data.champions || [],
+                        championStatsSort,
+                        champion => champion.name || `Champion ${champion.championId || ""}`,
+                    ).filter(champion => !query || normalizeChampionSearch(
+                        `${champion.name || ""} ${champion.championId || ""}`,
+                    ).includes(query));
+                    const highest = Math.max(1, ...champions.map(champion => champion.games));
+                    if (!champions.length) {
+                        section.append(element(
+                            "p",
+                            "mh-stat-empty",
+                            query
+                                ? "Aucun champion ne correspond à cette recherche."
+                                : "Aucune partie enregistrée pour ces filtres.",
+                        ));
+                    }
+                    champions.forEach(champion => {
+                        const row = element("div", "mh-stat-row");
+                        row.append(championStatLink(champion, modeSelect.value));
+                        row.append(statMeter(champion.games, highest));
+                        const summary = element("strong");
+                        summary.append(document.createTextNode(`${formatNumber(champion.games)} · `));
+                        summary.append(winRateNode(champion.winRate));
+                        row.append(summary);
+                        section.append(row);
+                    });
+                };
+                renderChampionRows();
+                statsContentNode.append(section);
+            }
+
+            function sortStatisticItems(items, sort, getName) {
+                return [...items].sort((left, right) => {
+                    if (sort === "games") {
+                        return right.games - left.games
+                            || getName(left).localeCompare(getName(right), "fr");
+                    }
+                    const leftRate = left.winRate;
+                    const rightRate = right.winRate;
+                    const leftHasRate = leftRate !== null && leftRate !== undefined
+                        && Number.isFinite(Number(leftRate));
+                    const rightHasRate = rightRate !== null && rightRate !== undefined
+                        && Number.isFinite(Number(rightRate));
+                    if (leftHasRate !== rightHasRate) return leftHasRate ? -1 : 1;
+                    if (leftHasRate && Number(leftRate) !== Number(rightRate)) {
+                        const difference = Number(leftRate) - Number(rightRate);
+                        return sort === "win_asc" ? difference : -difference;
+                    }
+                    return right.games - left.games
+                        || getName(left).localeCompare(getName(right), "fr");
+                });
+            }
+
+            function renderAugmentRows(listNode, data) {
+                listNode.replaceChildren();
+                const augments = data.augments || [];
+                const filtered = augments.filter(augment => {
+                    const catalogEntry = augmentCatalog && augmentCatalog[String(augment.augmentId)];
+                    const name = catalogEntry ? catalogEntry.name : `Augmentation ${augment.augmentId}`;
+                    const searchText = normalizeChampionSearch(`${name} ${augment.augmentId}`);
+                    return !augmentSearch || searchText.includes(normalizeChampionSearch(augmentSearch));
+                });
+                const sorted = sortStatisticItems(
+                    filtered,
+                    augmentStatsSort,
+                    augment => {
+                        const catalogEntry = augmentCatalog && augmentCatalog[String(augment.augmentId)];
+                        return catalogEntry ? catalogEntry.name : `Augmentation ${augment.augmentId}`;
+                    },
+                );
+                const highest = Math.max(1, ...sorted.map(augment => augment.games));
+                if (!sorted.length) {
+                    listNode.append(element(
+                        "p",
+                        "mh-stat-empty",
+                        augments.length
+                            ? "Aucune augmentation ne correspond à cette recherche."
+                            : "Aucune augmentation enregistrée pour ces filtres.",
+                    ));
+                }
+                sorted.forEach(augment => {
+                    const details = element("details", "mh-augment-stat");
+                    const summary = element("summary", "mh-stat-row");
+                    const catalogEntry = augmentCatalog && augmentCatalog[String(augment.augmentId)];
+                    const name = catalogEntry ? catalogEntry.name : `Augmentation ${augment.augmentId}`;
+                    const description = catalogEntry && typeof catalogEntry.description === "string"
+                        ? catalogEntry.description.trim()
+                        : "";
+                    const tooltip = description || "Description de l’effet indisponible.";
+                    const label = element("span", "mh-stat-row-label");
+                    label.title = tooltip;
+                    let image;
+                    if (catalogEntry && catalogEntry.image) {
+                        image = element("img", "mh-augment-icon-large");
+                        image.src = catalogEntry.image;
+                        image.alt = name;
+                        image.loading = "lazy";
+                        image.onerror = () => {
+                            const fallback = element("span", "mh-item-fallback mh-augment-icon-large", String(augment.augmentId).slice(-2));
+                            fallback.title = tooltip;
+                            image.replaceWith(fallback);
+                        };
+                    } else {
+                        image = element("span", "mh-item-fallback mh-augment-icon-large", String(augment.augmentId).slice(-2));
+                    }
+                    image.title = tooltip;
+                    label.append(image);
+                    const augmentName = element("span", "", name);
+                    augmentName.title = tooltip;
+                    label.append(augmentName);
+                    summary.append(label);
+                    summary.append(statMeter(augment.games, highest));
+                    const augmentRecord = element("strong");
+                    augmentRecord.append(document.createTextNode(`${formatNumber(augment.games)} · `));
+                    augmentRecord.append(winRateNode(augment.winRate));
+                    summary.append(augmentRecord);
+                    details.append(summary);
+
+                    const detailList = element("div", "mh-augment-detail-list");
+                    const champions = augment.champions || [];
+                    const championHighest = Math.max(1, ...champions.map(champion => champion.games));
+                    if (!champions.length) {
+                        detailList.append(element("p", "mh-stat-empty", "Aucun détail de champion disponible."));
+                    }
+                    champions.forEach(champion => {
+                        const row = element("div", "mh-stat-row");
+                        row.append(championStatLink(champion, "aram_chaos"));
+                        row.append(statMeter(champion.games, championHighest));
+                        const championRecord = element("strong");
+                        championRecord.append(document.createTextNode(`${formatNumber(champion.games)} · `));
+                        championRecord.append(winRateNode(champion.winRate));
+                        row.append(championRecord);
+                        detailList.append(row);
+                    });
+                    details.append(detailList);
+                    listNode.append(details);
+                });
+            }
+
+            function renderAugmentStats(data) {
+                augmentStatsData = data;
+                statsContentNode.replaceChildren();
+                if (data.augments && data.augments.length && !augmentCatalog && !augmentCatalogError) {
+                    loadAugmentCatalog();
+                }
+                if (data.augments && data.augments.length) loadAugmentDescriptions();
+                const controls = element("div", "mh-stat-controls");
+                const searchLabel = element("label");
+                searchLabel.append(element("span", "", "Rechercher une augmentation"));
+                const searchInput = element("input");
+                searchInput.type = "search";
+                searchInput.autocomplete = "off";
+                searchInput.placeholder = "Nom ou identifiant…";
+                searchInput.setAttribute("aria-label", "Rechercher une augmentation ARAM Mayhem");
+                searchInput.value = augmentSearch;
+                searchInput.addEventListener("input", () => {
+                    augmentSearch = searchInput.value;
+                    renderAugmentRows(listNode, data);
+                });
+                searchLabel.append(searchInput);
+                controls.append(searchLabel);
+
+                const sortLabel = element("label", "mh-stat-sort");
+                sortLabel.append(element("span", "", "Trier par"));
+                const sortSelect = element("select");
+                sortSelect.setAttribute("aria-label", "Trier les augmentations");
+                [
+                    ["games", "Nombre de parties"],
+                    ["win_asc", "Taux de victoire croissant"],
+                    ["win_desc", "Taux de victoire décroissant"],
+                ].forEach(([value, label]) => {
+                    const option = element("option", "", label);
+                    option.value = value;
+                    sortSelect.append(option);
+                });
+                sortSelect.value = augmentStatsSort;
+                sortSelect.addEventListener("change", () => {
+                    augmentStatsSort = sortSelect.value;
+                    renderAugmentRows(listNode, data);
+                });
+                sortLabel.append(sortSelect);
+                controls.append(sortLabel);
+                statsContentNode.append(controls);
+
+                const section = element("section", "mh-stat-section");
+                section.append(element("h3", "", "Augmentations ARAM Mayhem les plus jouées"));
+                const listNode = element("div");
+                augmentStatsListNode = listNode;
+                renderAugmentRows(listNode, data);
+                section.append(listNode);
+                statsContentNode.append(section);
+            }
+
             function renderStats(stats) {
-                statsNode.replaceChildren();
+                statsContentNode.replaceChildren();
                 const featured = (stats.topChampions || [])[0];
                 if (featured) {
                     const rewind = element("div", "mh-rewind");
@@ -2193,7 +2763,7 @@ HISTORY_HTML = r"""
                     summaryLine.append(document.createTextNode(" de victoires · sur la période choisie"));
                     summary.append(summaryLine);
                     rewind.append(summary);
-                    statsNode.append(rewind);
+                    statsContentNode.append(rewind);
                 }
                 const cards = element("div", "mh-stat-cards");
                 [
@@ -2219,7 +2789,7 @@ HISTORY_HTML = r"""
                     card.append(statistic);
                     cards.append(card);
                 });
-                statsNode.append(cards);
+                statsContentNode.append(cards);
 
                 const columns = element("div", "mh-stat-columns");
                 const championsSection = element("section", "mh-stat-section");
@@ -2229,13 +2799,11 @@ HISTORY_HTML = r"""
                 if (!champions.length) championsSection.append(element("p", "mh-muted", "Pas encore de données."));
                 champions.forEach(champion => {
                     const row = element("div", "mh-stat-row");
-                    row.append(championImage(champion.championId, champion.name, "mh-champion-avatar", champion.image));
-                    row.append(element("span", "", champion.name || `Champion ${champion.championId}`));
-                    const meter = element("span", "mh-stat-meter");
-                    const fill = element("i");
-                    fill.style.width = `${Math.max(3, champion.games * 100 / highestChampionCount)}%`;
-                    meter.append(fill);
-                    row.append(meter);
+                    row.append(championStatLink(
+                        champion,
+                        modeSelect.value,
+                    ));
+                    row.append(statMeter(champion.games, highestChampionCount));
                     const championStats = element("strong");
                     championStats.append(document.createTextNode(`${champion.games} · `));
                     championStats.append(winRateNode(champion.winRate));
@@ -2251,30 +2819,53 @@ HISTORY_HTML = r"""
                 if (!modes.length) modesSection.append(element("p", "mh-muted", "Pas encore de données."));
                 modes.forEach(mode => {
                     const row = element("div", "mh-stat-row");
-                    row.append(element("span", "", mode.mode));
-                    const meter = element("span", "mh-stat-meter");
-                    const fill = element("i");
-                    fill.style.width = `${Math.max(3, mode.games * 100 / highestModeCount)}%`;
-                    meter.append(fill);
-                    row.append(meter);
+                    row.append(element("span", "mh-stat-row-label", mode.mode));
+                    row.append(statMeter(mode.games, highestModeCount));
                     row.append(element("strong", "", `${mode.games}`));
                     modesSection.append(row);
                 });
                 columns.append(modesSection);
-                statsNode.append(columns);
-                statsNode.append(element("p", "mh-muted", "Synthèse calculée à partir des parties enregistrées sur cet appareil; les données commencent à la première partie collectée."));
+                statsContentNode.append(columns);
+                statsContentNode.append(element("p", "mh-muted", "Synthèse calculée à partir des parties enregistrées sur cet appareil; les données commencent à la première partie collectée."));
             }
 
             async function loadStats() {
-                setStatus("Calcul des statistiques…");
+                const requestId = ++statsRequestId;
+                const requestedMode = activeStatsMode;
+                setStatus(requestedMode === "rewind"
+                    ? "Calcul de la synthèse…"
+                    : "Calcul des statistiques…");
                 try {
-                    const response = await fetch(apiUrl("/history/api/stats", true), {cache: "no-store"});
+                    const url = requestedMode === "rewind"
+                        ? apiUrl("/history/api/stats", true)
+                        : requestedMode === "champions"
+                            ? filteredStatsUrl("/history/api/stats/champions", modeSelect.value)
+                            : filteredStatsUrl("/history/api/stats/augments");
+                    const response = await fetch(url, {cache: "no-store"});
                     const stats = await response.json();
                     if (!response.ok) throw new Error(stats.error || `HTTP ${response.status}`);
-                    renderStats(stats);
-                    setStatus(`${stats.games} partie(s) prises en compte dans cette synthèse.`);
+                    if (
+                        requestId !== statsRequestId
+                        || activeView !== "stats"
+                        || requestedMode !== activeStatsMode
+                    ) return false;
+                    if (requestedMode === "rewind") {
+                        renderStats(stats);
+                        setStatus(`${stats.games} partie(s) prises en compte dans cette synthèse.`);
+                    } else if (requestedMode === "champions") {
+                        renderChampionStats(stats);
+                        setStatus(`${stats.champions.length} champion(s) trouvé(s) pour ces filtres.`);
+                    } else {
+                        renderAugmentStats(stats);
+                        setStatus(`${stats.augments.length} augmentation(s) trouvée(s) en ARAM Mayhem.`);
+                    }
                     return true;
                 } catch (error) {
+                    if (
+                        requestId !== statsRequestId
+                        || activeView !== "stats"
+                        || requestedMode !== activeStatsMode
+                    ) return false;
                     setStatus(`Impossible de charger les statistiques : ${error.message}`, true);
                     return false;
                 }
@@ -2440,20 +3031,24 @@ HISTORY_HTML = r"""
             }
 
             root.querySelector("#mh-tab-history").addEventListener("click", () => {
-                activeView = "history";
-                root.querySelector("#mh-tab-history").setAttribute("aria-selected", "true");
-                root.querySelector("#mh-tab-stats").setAttribute("aria-selected", "false");
-                root.querySelector("#mh-history-screen").classList.remove("mh-hidden");
-                statsNode.classList.add("mh-hidden");
-                loadGames();
+                pushHistoryView("history");
+                applyHistoryView("history");
             });
             root.querySelector("#mh-tab-stats").addEventListener("click", () => {
-                activeView = "stats";
-                root.querySelector("#mh-tab-history").setAttribute("aria-selected", "false");
-                root.querySelector("#mh-tab-stats").setAttribute("aria-selected", "true");
-                root.querySelector("#mh-history-screen").classList.add("mh-hidden");
-                statsNode.classList.remove("mh-hidden");
-                loadStats();
+                pushHistoryView("stats", activeStatsMode);
+                applyHistoryView("stats", activeStatsMode);
+            });
+            statsNavButtons.forEach(button => {
+                button.addEventListener("click", () => {
+                    activeStatsMode = button.dataset.statsMode || "rewind";
+                    pushHistoryView("stats", activeStatsMode);
+                    applyHistoryView("stats", activeStatsMode);
+                });
+            });
+            window.addEventListener("popstate", event => {
+                const state = event.state || {};
+                const view = state.lolmonitorHistoryView === "stats" ? "stats" : "history";
+                applyHistoryView(view, state.lolmonitorHistoryStatsMode);
             });
             importButton.addEventListener("click", importLcuHistory);
             root.querySelector("#mh-refresh").addEventListener("click", refresh);
@@ -2539,9 +3134,13 @@ HISTORY_HTML = r"""
                     activeView === "history" ? loadGames() : loadStats();
                 })
             );
-            [modeSelect, resultSelect].forEach(select =>
-                select.addEventListener("change", () => activeView === "history" ? loadGames() : loadStats())
-            );
+            modeSelect.addEventListener("change", () => {
+                if (activeView === "history") loadGames();
+                else if (activeStatsMode !== "augments") loadStats();
+            });
+            resultSelect.addEventListener("change", () => {
+                if (activeView === "history") loadGames();
+            });
             moreButton.addEventListener("click", () => {
                 offset += pageSize;
                 loadGames(false);

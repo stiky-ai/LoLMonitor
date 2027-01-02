@@ -35,7 +35,7 @@ Des versions autonomes de **LoLMastery**, **ChampSelectPull**, **LoLRandomSkin**
 - **Cosmétiques TFT** : favoris et sélection automatique de compagnons, skins de carte, dégâts et zoom; le bouton **Farfadet de base en ARAM** en haut de l'interface choisit le Poro de base.
 - **Automatismes indépendants** : interrupteurs LoL et TFT toujours visibles en haut du HUD, avec un état mémorisé séparément pour chaque jeu.
 
-Le HUD web est servi localement sur **http://127.0.0.1:5000**. Il n'est pas nécessaire de rendre ce port accessible depuis Internet.
+Le HUD web et LoLMastery sont servis sur le PC, respectivement sur les ports **5000** et **5001**. Leurs interfaces, ainsi que les autres vues web du projet, s’adaptent aux écrans de téléphone. Pour y accéder depuis un téléphone connecté au même réseau, utilisez l’adresse IP locale du PC; `127.0.0.1` ne désigne que l’appareil qui ouvre l’adresse.
 
 ## Démarrage rapide — version Windows
 
@@ -48,12 +48,22 @@ Le HUD web est servi localement sur **http://127.0.0.1:5000**. Il n'est pas néc
 
 LoLMonitor fonctionne sans fenêtre de terminal. Les journaux sont conservés localement dans `%LOCALAPPDATA%\LoLMonitor\logs` et consultables depuis l'icône. Le bouton de mise à jour en haut à droite du HUD installe la dernière release LoLMonitor et redémarre automatiquement l'application. L'exécutable Windows est autonome : Python n'a pas besoin d'être installé.
 
+### Accès depuis un téléphone (réseau local)
+
+1. Démarrez l’application sur le PC et vérifiez que le téléphone est connecté au même réseau Wi-Fi.
+2. Sur le PC, exécutez `ipconfig` et relevez l’**Adresse IPv4** de l’adaptateur connecté au réseau (par exemple `192.168.1.25`).
+3. Dans le navigateur du téléphone, ouvrez `http://192.168.1.25:5000` pour le HUD ou `http://192.168.1.25:5001` pour LoLMastery, en remplaçant l’exemple par l’adresse IPv4 du PC.
+4. Si le pare-feu Windows le demande, autorisez l’application sur les **réseaux privés**. Si la connexion échoue, vérifiez que le pare-feu autorise le port utilisé sur le réseau privé.
+
+L’accès n’est pas protégé par mot de passe : tout appareil ayant accès à ce réseau local peut ouvrir ces interfaces. Utilisez-les uniquement sur un réseau privé de confiance et ne configurez pas de redirection de ports vers Internet.
+
 ### Prérequis et limites
 
 - Windows 64 bits.
 - Le client Riot doit être ouvert et connecté pour les fonctions qui lisent ou appliquent des sélections via la LCU.
 - Une connexion Internet est utilisée pour récupérer les noms, versions et images publiques de **Data Dragon**. Sans réseau, certaines images ou informations peuvent manquer.
-- Les icônes d’augmentations de l’Historique proviennent également du catalogue public CommunityDragon; elles restent facultatives et ne bloquent pas l’affichage des parties.
+- Les icônes et noms d’augmentations de l’Historique proviennent du catalogue public CommunityDragon. Les effets français sont importés une fois dans `%LOCALAPPDATA%\LoLMonitor\augment_effects_fr.json`, puis restent disponibles hors ligne. La première ouverture des statistiques peut nécessiter le téléchargement des données publiques.
+- Pour actualiser ou précharger les effets, exécuter `python scripts/import_augment_descriptions.py`; ce script enregistre le cache local sans modifier les préférences du jeu.
 - Les rangs sont recherchés via le client LoL ; une clé Riot Developer facultative peut servir de secours. Voir [Configurer les rangs de l’Historique](#configurer-les-rangs-de-lhistorique).
 - Le HUD, les maîtrises, Défis, ChampSelectPull autonome et le client utilisent des ports locaux fixes (HUD : `5000`; maîtrises : `5001`; ChampSelectPull : `5002`; Défis : `5003`; API de données de partie : `2999`). Si l'un des ports des applications est déjà occupé, son serveur ne pourra pas démarrer.
 
@@ -95,7 +105,7 @@ python main.py skin     # sélection automatique LoL uniquement
 python main.py tft      # sélection automatique TFT uniquement
 ```
 
-Le mode par défaut (sans argument) démarre le HUD, le randomizer LoL et le randomizer TFT; le HUD global s'ouvre automatiquement dans le navigateur par défaut. Les onglets **Historique**, **Maîtrise**, **Défis** et **ChampSelectPull** sont intégrés au HUD. Le mode `mastery` et le lanceur direct `python lol_mastery.py` ouvrent LoLMastery seul; `defis` ouvre le mode Défis seul; le mode `champselectpull` et `python champselect_pull.py` ouvrent ChampSelectPull seul. Le pool est conservé dans `champselect_pull_prefs.json`, partagé entre les deux interfaces. Le HUD global est sur **http://127.0.0.1:5000**, LoLMastery sur **http://127.0.0.1:5001**, ChampSelectPull autonome sur **http://127.0.0.1:5002** et Défis autonome sur **http://127.0.0.1:5003**. Pour les développeurs, `lol_hud.py` est également un HUD LoL autonome.
+Le mode par défaut (sans argument) démarre le HUD, le randomizer LoL et le randomizer TFT; le HUD global s'ouvre automatiquement dans le navigateur par défaut. Les onglets **Historique**, **Maîtrise**, **Défis** et **ChampSelectPull** sont intégrés au HUD. Le mode `mastery` et le lanceur direct `python lol_mastery.py` ouvrent LoLMastery seul; `defis` ouvre le mode Défis seul; le mode `champselectpull` et `python champselect_pull.py` ouvrent ChampSelectPull seul. Le pool est conservé dans `champselect_pull_prefs.json`, partagé entre les deux interfaces. Depuis le PC, le HUD global est sur **http://127.0.0.1:5000** et LoLMastery sur **http://127.0.0.1:5001**; depuis un autre appareil du réseau, utilisez l’adresse IP du PC comme décrit ci-dessus. ChampSelectPull autonome est sur **http://127.0.0.1:5002** et Défis autonome sur **http://127.0.0.1:5003**. Pour les développeurs, `lol_hud.py` est également un HUD LoL autonome.
 
 ### Repères dans le code
 
@@ -105,6 +115,7 @@ Le mode par défaut (sans argument) démarre le HUD, le randomizer LoL et le ran
 | `background_mode.py` | Icône de notification, journaux en direct et démarrage Windows de la release LoLMonitor. |
 | `hud_monitor.py` | HUD LoL/TFT, interrupteurs d'automatisation, routes web locales et préférences. |
 | `match_history_service.py`, `match_history_view.py` | Collecte LCU, stockage SQLite local et vue Historique/Statistiques. |
+| `scripts/import_augment_descriptions.py` | Import et mise en cache local des effets français depuis les données de jeu CommunityDragon. |
 | `lol_mastery.py` | Application web autonome de consultation des maîtrises. |
 | `defis.py` | Application autonome de consultation et de suivi des défis LoL. |
 | `challenge_service.py` | Lecture LCU des défis et préférences locales des défis suivis. |

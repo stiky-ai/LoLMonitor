@@ -2336,12 +2336,33 @@ def _history_filters(
     segment_id=None,
     db_path=None,
     champion_id=None,
+    mode_group=None,
 ):
     clauses = []
     params = []
     if account_key:
         clauses.append("account_key = ?")
         params.append(str(account_key))
+    if mode_group:
+        mode_group_prefixes = {
+            "ranked": "ranked%",
+            "normal": "normal%",
+            "aram": "aram%",
+            "arena": "arena%",
+        }
+        if mode_group == "other":
+            clauses.extend((
+                "mode_key NOT LIKE ?",
+                "mode_key NOT LIKE ?",
+                "mode_key NOT LIKE ?",
+                "mode_key NOT LIKE ?",
+            ))
+            params.extend(("ranked%", "normal%", "aram%", "arena%"))
+        elif mode_group in mode_group_prefixes:
+            clauses.append("mode_key LIKE ?")
+            params.append(mode_group_prefixes[mode_group])
+        else:
+            raise ValueError("La catégorie du mode est invalide.")
     if mode == "other":
         known_modes = [
             "ranked_solo",
@@ -2439,6 +2460,7 @@ def list_history_games(
     segment_id=None,
     champion_id=None,
     player_keys=None,
+    mode_group=None,
 ):
     initialize_history_database(db_path)
     try:
@@ -2461,6 +2483,7 @@ def list_history_games(
         segment_id,
         db_path,
         champion_id,
+        mode_group,
     )
     if isinstance(player_keys, str):
         player_keys = [player_keys]
@@ -2502,10 +2525,23 @@ def list_history_games(
             params.extend(identity_params)
     where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
     with _database(db_path) as connection:
-        total = connection.execute(
-            f"SELECT COUNT(*) FROM history_matches{where}",
+        aggregate = connection.execute(
+            "SELECT COUNT(*) AS games, "
+            "SUM(CASE WHEN result = 'WIN' THEN 1 ELSE 0 END) AS wins, "
+            "SUM(CASE WHEN result = 'LOSS' THEN 1 ELSE 0 END) AS losses "
+            f"FROM history_matches{where}",
             params,
-        ).fetchone()[0]
+        ).fetchone()
+        total = aggregate["games"]
+        wins = aggregate["wins"] or 0
+        losses = aggregate["losses"] or 0
+        result_games = wins + losses
+        record = {
+            "games": total,
+            "wins": wins,
+            "losses": losses,
+            "winRate": round(wins * 100 / result_games, 1) if result_games else None,
+        }
         rows = connection.execute(
             f"SELECT * FROM history_matches{where} ORDER BY played_at DESC, id DESC LIMIT ? OFFSET ?",
             params + [limit, offset],
@@ -2520,7 +2556,13 @@ def list_history_games(
             game["players"] = [_player_from_row(player) for player in player_rows]
             _add_game_rank_summaries(game)
             games.append(game)
-    return {"games": games, "total": total, "limit": limit, "offset": offset}
+    return {
+        "games": games,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "record": record,
+    }
 
 
 def repair_history_game(history_id, account_key, db_path=None):
@@ -2848,6 +2890,195 @@ def get_history_stats(
         "masteryGames": mastery_games,
         "rankedSegments": get_history_ranked_segments(account_key, db_path=db_path),
     }
+
+
+def get_history_champion_stats(
+    account_key=None,
+    mode=None,
+    days=None,
+    db_path=None,
+    start_date=None,
+    end_date=None,
+    segment_id=None,
+):
+    initialize_history_database(db_path)
+    clauses, params = _history_filters(
+        account_key,
+        mode=mode,
+        days=days,
+        start_date=start_date,
+        end_date=end_date,
+        segment_id=segment_id,
+        db_path=db_path,
+    )
+    where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+    with _database(db_path) as connection:
+        rows = connection.execute(
+            f"""
+            SELECT result, local_champion_id, local_champion_name
+            FROM history_matches{where}
+            """,
+            params,
+        ).fetchall()
+
+    champions = {}
+    for row in rows:
+        champion_id = row["local_champion_id"]
+        champion_name = _text(row["local_champion_name"])
+        if champion_id is None and champion_name is None:
+            continue
+        key = ("id", champion_id) if champion_id is not None else ("name", champion_name.casefold())
+        champion = champions.setdefault(
+            key,
+            {
+                "championId": champion_id,
+                "championName": champion_name,
+                "games": 0,
+                "wins": 0,
+                "losses": 0,
+            },
+        )
+        champion["games"] += 1
+        champion["wins"] += row["result"] == "WIN"
+        champion["losses"] += row["result"] == "LOSS"
+
+    results = []
+    for champion in champions.values():
+        champion["winRate"] = (
+            round(champion["wins"] * 100 / champion["games"], 1)
+            if champion["games"]
+            else None
+        )
+        results.append(champion)
+    results.sort(
+        key=lambda item: (
+            -item["games"],
+            item["championId"] or 0,
+            (item["championName"] or "").casefold(),
+        )
+    )
+    return {"games": len(rows), "champions": results}
+
+
+def get_history_augment_stats(
+    account_key=None,
+    days=None,
+    db_path=None,
+    start_date=None,
+    end_date=None,
+    segment_id=None,
+):
+    initialize_history_database(db_path)
+    clauses, params = _history_filters(
+        account_key,
+        mode="aram_chaos",
+        days=days,
+        start_date=start_date,
+        end_date=end_date,
+        segment_id=segment_id,
+        db_path=db_path,
+    )
+    where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+    with _database(db_path) as connection:
+        match_count = connection.execute(
+            f"SELECT COUNT(*) AS games FROM history_matches{where}",
+            params,
+        ).fetchone()["games"]
+        player_rows = connection.execute(
+            f"""
+            SELECT m.id AS match_id, m.result, m.local_champion_id,
+                   m.local_champion_name, p.champion_id, p.champion_name,
+                   p.stats_json, p.player_json
+            FROM history_matches AS m
+            JOIN history_players AS p ON p.match_id = m.id
+            {where}
+            ORDER BY m.id, p.player_index
+            """,
+            params,
+        ).fetchall()
+
+    augments = {}
+    augment_keys = {f"playeraugment{index}" for index in range(1, 7)}
+    for row in player_rows:
+        player = _read_json_value(row["player_json"], {})
+        if not isinstance(player, dict) or player.get("is_local") is not True:
+            continue
+        stats = _read_json_value(row["stats_json"], {})
+        if not isinstance(stats, dict):
+            continue
+        augment_ids = set()
+        for key, value in stats.items():
+            if not isinstance(key, str) or key.casefold() not in augment_keys:
+                continue
+            augment_id = _integer(value)
+            if augment_id is not None and augment_id > 0:
+                augment_ids.add(augment_id)
+        result = row["result"]
+        champion_id = row["local_champion_id"]
+        champion_name = _text(row["local_champion_name"])
+        if champion_id is None and champion_name is None:
+            champion_id = row["champion_id"]
+            champion_name = _text(row["champion_name"])
+        for augment_id in augment_ids:
+            augment = augments.setdefault(
+                augment_id,
+                {
+                    "augmentId": augment_id,
+                    "games": 0,
+                    "wins": 0,
+                    "losses": 0,
+                    "champions": {},
+                },
+            )
+            augment["games"] += 1
+            augment["wins"] += result == "WIN"
+            augment["losses"] += result == "LOSS"
+            if champion_id is None and champion_name is None:
+                continue
+            champion_key = (
+                ("id", champion_id)
+                if champion_id is not None
+                else ("name", champion_name.casefold())
+            )
+            champion = augment["champions"].setdefault(
+                champion_key,
+                {
+                    "championId": champion_id,
+                    "championName": champion_name,
+                    "games": 0,
+                    "wins": 0,
+                    "losses": 0,
+                },
+            )
+            champion["games"] += 1
+            champion["wins"] += result == "WIN"
+            champion["losses"] += result == "LOSS"
+
+    results = []
+    for augment in augments.values():
+        augment["winRate"] = (
+            round(augment["wins"] * 100 / augment["games"], 1)
+            if augment["games"]
+            else None
+        )
+        champions = list(augment["champions"].values())
+        for champion in champions:
+            champion["winRate"] = (
+                round(champion["wins"] * 100 / champion["games"], 1)
+                if champion["games"]
+                else None
+            )
+        champions.sort(
+            key=lambda item: (
+                -item["games"],
+                item["championId"] or 0,
+                (item["championName"] or "").casefold(),
+            )
+        )
+        augment["champions"] = champions
+        results.append(augment)
+    results.sort(key=lambda item: (-item["games"], item["augmentId"]))
+    return {"games": match_count, "augments": results}
 
 
 def get_history_account_record(account_key=None, db_path=None):

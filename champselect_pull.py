@@ -95,10 +95,20 @@ CHAMPSELECT_PULL_HTML = """
         #champselect-pull-root .role-setting[aria-pressed="true"] { border-color: #0e7490; background: #164e63; color: #cffafe; }
         #champselect-pull-root .empty { grid-column: 1/-1; margin: 8px 0; padding: 18px; border: 1px dashed #475569; border-radius: 10px; color: #94a3b8; text-align: center; }
         @media (max-width: 560px) {
+            #champselect-pull-root { padding:14px 10px; }
+            #champselect-pull-root header { margin-bottom:14px; }
             #champselect-pull-root .add-row { flex-direction: column; }
             #champselect-pull-root .search-wrap,#champselect-pull-root #add-champion { width: 100%; }
             #champselect-pull-root #sort-order { flex: 1; min-width: 0; }
             #champselect-pull-root #pool-count { flex-basis: 100%; margin-left: 0; }
+            #champselect-pull-root input,#champselect-pull-root select,#champselect-pull-root button { min-height:44px; }
+            #champselect-pull-root .filters { gap:6px; }
+            #champselect-pull-root .role-filter { width:44px; min-height:44px; }
+            #champselect-pull-root .role-filter[data-role="ALL"] { min-width:48px; }
+            #champselect-pull-root .role-settings-toggle { width:44px; height:44px; min-height:44px; }
+            #champselect-pull-root .role-setting { width:42px; min-height:44px; }
+            #champselect-pull-root .role-setting[data-role="ALL"] { min-width:46px; }
+            #champselect-pull-root #champion-list { grid-template-columns:minmax(0,1fr); }
         }
     </style>
 </head>

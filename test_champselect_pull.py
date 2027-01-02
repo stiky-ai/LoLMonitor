@@ -46,6 +46,33 @@ class FakeResponse:
         return self.payload
 
 
+class LanServerBindingTests(unittest.TestCase):
+    def test_hud_listens_on_all_interfaces(self):
+        with patch.object(hud_monitor, "start_history_collector"), patch.object(
+            hud_monitor.app,
+            "run",
+        ) as run:
+            hud_monitor.run_hud(open_browser=False)
+
+        run.assert_called_once_with(
+            host="0.0.0.0",
+            port=5000,
+            debug=False,
+            use_reloader=False,
+        )
+
+    def test_mastery_listens_on_all_interfaces(self):
+        with patch.object(lol_mastery.app, "run") as run:
+            lol_mastery.run_mastery_app(open_browser=False)
+
+        run.assert_called_once_with(
+            host="0.0.0.0",
+            port=5001,
+            debug=False,
+            use_reloader=False,
+        )
+
+
 class ChampSelectPullSettingsTests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()

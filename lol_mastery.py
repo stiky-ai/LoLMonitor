@@ -143,11 +143,18 @@ MASTERY_HTML = """
         #mastery-root .mastery-details p { margin:8px 0; color:#e2e8f0; line-height:1.6; }
         #mastery-root .mastery-details strong { color:#f8fafc; }
         @media (max-width:560px) {
+            #mastery-root { padding:12px 10px; }
             #mastery-root header { align-items:flex-start; flex-direction:column; }
+            #mastery-root header { gap:10px; margin-bottom:16px; }
+            #mastery-root .toolbar { align-items:stretch; gap:7px; }
             #mastery-root input[type="search"] { flex:1 1 100%; width:100%; }
             #mastery-root #sort-order { flex:1 1 180px; }
             #mastery-root #level-filter { flex:1 1 120px; }
             #mastery-root .card-size-control input[type="range"] { width:clamp(78px,30vw,130px); }
+            #mastery-root .toolbar-option { min-width:0; min-height:44px; flex:1 1 calc(50% - 7px); white-space:normal; }
+            #mastery-root .card-size-control { flex-basis:100%; }
+            #mastery-root .details-switch { min-height:44px; }
+            #mastery-root .mastery-toggle { width:44px; height:44px; min-height:44px; }
         }
     </style>
 </head>
@@ -845,7 +852,7 @@ def run_mastery_app(open_browser=True):
         browser_timer = Timer(1.0, _open_app_page, args=("http://127.0.0.1:5001",))
         browser_timer.daemon = True
         browser_timer.start()
-    app.run(host="127.0.0.1", port=5001, debug=False, use_reloader=False)
+    app.run(host="0.0.0.0", port=5001, debug=False, use_reloader=False)
 
 
 def _open_app_page(url):

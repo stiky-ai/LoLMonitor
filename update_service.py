@@ -67,7 +67,12 @@ _UPDATE_WIDGET_TEMPLATE = """
 .app-update-widget button:disabled{opacity:.6;cursor:wait;}
 .app-update-widget [role=status]{max-width:260px;color:#a5f3fc;font:500 .8rem Inter,ui-sans-serif,system-ui,sans-serif;text-shadow:0 1px 3px #020617;}
 .app-update-widget [role=status].error{color:#fca5a5;}
-@media(max-width:560px){.app-update-widget{position:static;justify-content:flex-end;margin:0 0 10px auto;}}
+@media(max-width:560px){
+    .app-update-widget{position:static;width:100%;max-width:100%;flex-wrap:wrap;justify-content:flex-start;gap:6px;margin:0 0 10px;}
+    .app-update-version{flex:1 1 100%;}
+    .app-update-widget button{min-height:44px;flex:1 1 auto;white-space:normal;}
+    .app-update-widget [role=status]{flex:1 1 100%;max-width:100%;overflow-wrap:anywhere;}
+}
 </style>
 <div class="app-update-widget">
     <span class="app-update-version">Version __APP_VERSION__</span>
